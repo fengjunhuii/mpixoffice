@@ -1,0 +1,1399 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>像素办公室</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            background: #1a1a2e;
+            color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            overflow: hidden;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        #toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px 16px;
+            background: #16213e;
+            border-bottom: 1px solid #0f3460;
+            height: 40px;
+        }
+        #toolbar h1 {
+            font-size: 14px;
+            color: #e94560;
+        }
+        #connection-status {
+            font-size: 12px;
+            padding: 2px 8px;
+            border-radius: 4px;
+        }
+        #connection-status.connected { background: #0a4d2e; color: #4ecca3; }
+        #connection-status.disconnected { background: #4d0a0a; color: #e94560; }
+        #main {
+            flex: 1;
+            display: flex;
+            position: relative;
+        }
+        #office-canvas {
+            flex: 1;
+            display: block;
+        }
+        #agent-panel {
+            width: 280px;
+            background: #16213e;
+            border-left: 1px solid #0f3460;
+            display: flex;
+            flex-direction: column;
+            transition: width 0.2s;
+            overflow: hidden;
+        }
+        #agent-panel.collapsed { width: 36px; }
+        .panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 8px;
+            border-bottom: 1px solid #0f3460;
+        }
+        .panel-title {
+            font-size: 12px;
+            color: #e94560;
+            text-transform: uppercase;
+        }
+        #collapse-btn {
+            background: none;
+            border: none;
+            color: #888;
+            font-size: 16px;
+            cursor: pointer;
+            padding: 0 4px;
+            line-height: 1;
+        }
+        #collapse-btn:hover { color: #e0e0e0; }
+        #agent-list-wrap {
+            flex: 1;
+            overflow-y: auto;
+            padding: 8px;
+        }
+        .agent-item {
+            padding: 6px 8px;
+            margin-bottom: 4px;
+            background: #1a1a2e;
+            border-radius: 4px;
+            font-size: 12px;
+            cursor: pointer;
+            border-left: 3px solid transparent;
+        }
+        .agent-item:hover { background: #0f3460; }
+        .agent-item.selected { border-left-color: #e94560; background: #0f3460; }
+        .agent-top-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+        .status-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            margin-right: 6px;
+            vertical-align: middle;
+        }
+        .status-dot.spawning   { background: #4ecca3; animation: pulse-dot 1s infinite; }
+        .status-dot.working    { background: #4ecca3; }
+        .status-dot.typing     { background: #5dade2; }
+        .status-dot.searching  { background: #f39c12; }
+        .status-dot.reading    { background: #9b59b6; }
+        .status-dot.running_command { background: #e67e22; }
+        .status-dot.waiting_permission { background: #e74c3c; animation: pulse-dot 0.8s infinite; }
+        .status-dot.idle       { background: #888; }
+        .status-dot.despawning { background: #e74c3c; animation: pulse-dot 0.5s infinite; }
+        @keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+        .agent-name { color: #4ecca3; }
+        .agent-status-text { color: #888; font-size: 11px; }
+        .agent-msg-preview {
+            color: #666;
+            font-size: 11px;
+            margin-top: 2px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+        #agent-detail {
+            border-top: 1px solid #0f3460;
+            padding: 12px;
+            font-size: 12px;
+            max-height: 300px;
+            overflow-y: auto;
+        }
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+        .detail-label { color: #888; }
+        .detail-value { color: #e0e0e0; max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: 'Courier New', monospace; font-size: 11px; }
+        .detail-msg { color: #ccc; margin-top: 6px; word-break: break-all; font-size: 11px; }
+        #fps-counter {
+            font-size: 11px;
+            color: #666;
+            padding: 0 8px;
+        }
+        #zoom-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+        #zoom-controls button {
+            background: #0f3460;
+            border: 1px solid #1a4a7a;
+            color: #e0e0e0;
+            font-size: 16px;
+            width: 26px;
+            height: 26px;
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            line-height: 1;
+        }
+        #zoom-controls button:hover { background: #1a4a7a; }
+        #zoom-controls button:disabled {
+            opacity: 0.35;
+            cursor: default;
+        }
+        #zoom-level {
+            font-size: 11px;
+            color: #888;
+            min-width: 40px;
+            text-align: center;
+        }
+        /* Toast notifications */
+        #toast-container {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            z-index: 9999;
+            display: flex;
+            flex-direction: column-reverse;
+            gap: 8px;
+            pointer-events: none;
+        }
+        .toast {
+            padding: 10px 20px;
+            border-radius: 6px;
+            font-size: 13px;
+            color: #e0e0e0;
+            opacity: 0;
+            transform: translateY(20px);
+            transition: opacity 0.3s, transform 0.3s;
+            pointer-events: auto;
+            max-width: 400px;
+            text-align: center;
+        }
+        .toast.show { opacity: 1; transform: translateY(0); }
+        .toast-info { background: #1a4a7a; border: 1px solid #2a6ab0; }
+        .toast-warning { background: #7a5a1a; border: 1px solid #b08a2a; }
+        .toast-error { background: #7a1a1a; border: 1px solid #b02a2a; }
+        /* Edit mode */
+        #mode-toggle-btn {
+            background: #0f3460;
+            border: 1px solid #1a4a7a;
+            color: #e0e0e0;
+            font-size: 12px;
+            padding: 4px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            height: 26px;
+        }
+        #mode-toggle-btn:hover { background: #1a4a7a; }
+        #mode-toggle-btn.active { background: #e94560; border-color: #ff6b81; }
+        #edit-toolbar {
+            width: 0;
+            background: #16213e;
+            border-right: 1px solid #0f3460;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            transition: width 0.2s;
+        }
+        #edit-toolbar.open { width: 180px; }
+        .edit-section-title {
+            font-size: 10px;
+            color: #666;
+            text-transform: uppercase;
+            padding: 8px 10px 4px;
+            white-space: nowrap;
+        }
+        .edit-tool-btn {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            width: 100%;
+            padding: 6px 10px;
+            background: none;
+            border: none;
+            color: #aaa;
+            font-size: 12px;
+            font-family: 'Courier New', monospace;
+            cursor: pointer;
+            white-space: nowrap;
+            border-left: 3px solid transparent;
+        }
+        .edit-tool-btn:hover { background: #0f3460; color: #e0e0e0; }
+        .edit-tool-btn.selected { background: #0f3460; color: #e94560; border-left-color: #e94560; }
+        .edit-tool-icon {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            text-align: center;
+            line-height: 14px;
+            font-size: 14px;
+        }
+        .furniture-catalog-item {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            padding: 4px 10px;
+            color: #888;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+            cursor: pointer;
+            white-space: nowrap;
+        }
+        .furniture-catalog-item:hover { background: #0f3460; color: #e0e0e0; }
+        .furniture-catalog-item.selected { background: #0f3460; color: #e94560; }
+        #furniture-catalog { overflow-y: auto; flex: 1; }
+        .floor-color-picker {
+            display: flex;
+            gap: 4px;
+            padding: 4px 10px 8px;
+            flex-wrap: wrap;
+        }
+        .floor-color-swatch {
+            width: 20px;
+            height: 20px;
+            border-radius: 3px;
+            cursor: pointer;
+            border: 2px solid transparent;
+        }
+        .floor-color-swatch:hover { border-color: #aaa; }
+        .floor-color-swatch.selected { border-color: #e94560; }
+    </style>
+</head>
+<body>
+    <div id="toolbar">
+        <div style="display:flex;align-items:center;gap:12px;">
+            <h1>像素办公室</h1>
+            <button id="mode-toggle-btn" title="切换编辑模式 (E)">
+                <span class="edit-tool-icon">✏</span>
+                <span id="mode-label">编辑</span>
+            </button>
+        </div>
+        <div style="display:flex;align-items:center;gap:12px;">
+            <div id="zoom-controls">
+                <button id="zoom-out-btn" title="缩小 (Ctrl+-)">−</button>
+                <span id="zoom-level">1.0x</span>
+                <button id="zoom-in-btn" title="放大 (Ctrl+Plus)">+</button>
+            </div>
+            <span id="fps-counter">-- 帧/秒</span>
+            <span id="connection-status" class="disconnected">连接中...</span>
+            <button id="sound-toggle-btn" title="切换声音" style="background:#0f3460;border:1px solid #1a4a7a;color:#888;font-size:12px;width:26px;height:26px;border-radius:4px;cursor:pointer;">&#x1F507;</button>
+        </div>
+    </div>
+    <div id="main">
+        <div id="edit-toolbar">
+            <div class="panel-header">
+                <span class="panel-title">工具</span>
+            </div>
+            <div class="edit-section-title">绘图</div>
+            <button class="edit-tool-btn" data-tool="floor"><span class="edit-tool-icon">▦</span>地板</button>
+            <div id="floor-color-picker" class="floor-color-picker" style="display:none;">
+                <div class="floor-color-swatch selected" data-color="default" style="background:linear-gradient(135deg,#3a3a5e 50%,#3e3e66 50%);" title="Default"></div>
+                <div class="floor-color-swatch" data-color="#4a4a6e" style="background:#4a4a6e;" title="Purple Gray"></div>
+                <div class="floor-color-swatch" data-color="#2e5e4e" style="background:#2e5e4e;" title="Forest"></div>
+                <div class="floor-color-swatch" data-color="#5e4e2e" style="background:#5e4e2e;" title="Wood"></div>
+                <div class="floor-color-swatch" data-color="#3e4e5e" style="background:#3e4e5e;" title="Steel"></div>
+                <div class="floor-color-swatch" data-color="#5e3e3e" style="background:#5e3e3e;" title="Redstone"></div>
+            </div>
+            <button class="edit-tool-btn" data-tool="wall"><span class="edit-tool-icon">▓</span>墙壁</button>
+            <button class="edit-tool-btn" data-tool="eraser"><span class="edit-tool-icon">✕</span>橡皮擦</button>
+            <button class="edit-tool-btn" data-tool="seat"><span class="edit-tool-icon">➤</span>工位</button>
+            <div class="edit-section-title">家具</div>
+            <div id="furniture-catalog">
+                <div class="furniture-catalog-item" data-furniture="desk">桌子</div>
+                <div class="furniture-catalog-item" data-furniture="chair">椅子</div>
+                <div class="furniture-catalog-item" data-furniture="pc">电脑</div>
+                <div class="furniture-catalog-item" data-furniture="bookshelf">书架</div>
+                <div class="furniture-catalog-item" data-furniture="plant">植物</div>
+                <div class="furniture-catalog-item" data-furniture="lamp">台灯</div>
+                <div class="furniture-catalog-item" data-furniture="whiteboard">白板</div>
+                <div class="furniture-catalog-item" data-furniture="cooler">饮水机</div>
+            </div>
+            <div class="edit-section-title">布局</div>
+            <button class="edit-tool-btn" id="btn-export-layout"><span class="edit-tool-icon">↓</span>导出 JSON</button>
+            <button class="edit-tool-btn" id="btn-import-layout"><span class="edit-tool-icon">↑</span>导入 JSON</button>
+            <button class="edit-tool-btn" id="btn-save-layout"><span class="edit-tool-icon">💾</span>保存到服务器</button>
+            <input type="file" id="layout-file-input" accept=".json" style="display:none;">
+        </div>
+        <canvas id="office-canvas"></canvas>
+        <div id="agent-panel">
+            <div class="panel-header">
+                <span class="panel-title">代理</span>
+                <button id="collapse-btn" title="Toggle panel">◀</button>
+            </div>
+            <div id="agent-list-wrap">
+                <div id="agent-list"></div>
+            </div>
+            <div id="agent-detail" style="display:none;"></div>
+        </div>
+    </div>
+    <div id="toast-container"></div>
+    <script src="js/renderer.js"></script>
+    <script src="js/camera.js"></script>
+    <script src="js/websocket.js"></script>
+    <script src="js/sprite-data.js"></script>
+    <script src="js/palettes.js"></script>
+    <script src="js/sprite-cache.js"></script>
+    <script src="js/pathfinding.js"></script>
+    <script src="js/spawn-effect.js"></script>
+    <script src="js/sound.js"></script>
+    <script src="js/character.js"></script>
+    <script>
+        const statusEl = document.getElementById('connection-status');
+        const agentListEl = document.getElementById('agent-list');
+        const fpsEl = document.getElementById('fps-counter');
+        const zoomLevelEl = document.getElementById('zoom-level');
+        const zoomInBtn = document.getElementById('zoom-in-btn');
+        const zoomOutBtn = document.getElementById('zoom-out-btn');
+        const canvas = document.getElementById('office-canvas');
+        const agentPanel = document.getElementById('agent-panel');
+        const collapseBtn = document.getElementById('collapse-btn');
+        const toastContainer = document.getElementById('toast-container');
+        const modeToggleBtn = document.getElementById('mode-toggle-btn');
+        const modeLabel = document.getElementById('mode-label');
+        const editToolbar = document.getElementById('edit-toolbar');
+        const editToolBtns = document.querySelectorAll('.edit-tool-btn');
+        const furnitureCatalogItems = document.querySelectorAll('.furniture-catalog-item');
+
+        // US-025: Sound toggle
+        const soundBtn = document.getElementById('sound-toggle-btn');
+        soundBtn.addEventListener('click', function() {
+            var on = SoundManager.toggle();
+            soundBtn.textContent = on ? '\u{1F50A}' : '\u{1F507}';
+            soundBtn.style.color = on ? '#4ecca3' : '#888';
+        });
+
+        // --- Edit mode state ---
+        var editMode = false;
+        var selectedTool = null;
+        var selectedFurniture = null;
+        var editDrawing = false;     // mouse held down while drawing
+        var editHoverTile = null;    // {x, y} of tile under cursor for preview
+        var furnitureRotation = 0;   // current rotation for placing furniture (0/90/180/270)
+        var furnitureDragging = null; // furniture object being dragged
+        var furnitureDragOrigPos = null; // {x, y} original position before drag
+
+        function toggleEditMode() {
+            editMode = !editMode;
+            editToolbar.classList.toggle('open', editMode);
+            modeToggleBtn.classList.toggle('active', editMode);
+            modeLabel.textContent = editMode ? '查看' : '编辑';
+            if (!editMode) {
+                selectedTool = null;
+                selectedFurniture = null;
+                editDrawing = false;
+                editHoverTile = null;
+                furnitureRotation = 0;
+                furnitureDragging = null;
+                editToolBtns.forEach(function(b) { b.classList.remove('selected'); });
+                furnitureCatalogItems.forEach(function(b) { b.classList.remove('selected'); });
+                floorColorPicker.style.display = 'none';
+                canvas.style.cursor = '';
+            }
+            resizeCanvas();
+        }
+
+        modeToggleBtn.addEventListener('click', toggleEditMode);
+
+        editToolBtns.forEach(function(btn) {
+            btn.addEventListener('click', function() {
+                editToolBtns.forEach(function(b) { b.classList.remove('selected'); });
+                furnitureCatalogItems.forEach(function(b) { b.classList.remove('selected'); });
+                selectedTool = btn.dataset.tool;
+                selectedFurniture = null;
+                btn.classList.add('selected');
+                canvas.style.cursor = editMode ? 'crosshair' : '';
+                // Show/hide floor color picker
+                floorColorPicker.style.display = (selectedTool === 'floor') ? 'flex' : 'none';
+            });
+        });
+
+        furnitureCatalogItems.forEach(function(item) {
+            item.addEventListener('click', function() {
+                editToolBtns.forEach(function(b) { b.classList.remove('selected'); });
+                furnitureCatalogItems.forEach(function(b) { b.classList.remove('selected'); });
+                selectedFurniture = item.dataset.furniture;
+                selectedTool = 'furniture';
+                furnitureRotation = 0;
+                item.classList.add('selected');
+                canvas.style.cursor = editMode ? 'crosshair' : '';
+            });
+        });
+
+        // --- Edit mode drawing helpers ---
+        var FLOOR_COLORS = ['#3a3a5e', '#3e3e66'];
+        var WALL_COLOR = '#5a5a8e';
+        var selectedFloorColor = 'default';
+        var floorColorPicker = document.getElementById('floor-color-picker');
+        var floorSwatches = document.querySelectorAll('.floor-color-swatch');
+
+        // Floor color swatch selection
+        floorSwatches.forEach(function(sw) {
+            sw.addEventListener('click', function(e) {
+                e.stopPropagation();
+                floorSwatches.forEach(function(s) { s.classList.remove('selected'); });
+                sw.classList.add('selected');
+                selectedFloorColor = sw.dataset.color;
+            });
+        });
+
+        function canvasToTile(canvasX, canvasY) {
+            var worldX = (canvasX - camera.offsetX) / camera.zoom;
+            var worldY = (canvasY - camera.offsetY) / camera.zoom;
+            var tx = Math.floor(worldX / renderer.tileSize);
+            var ty = Math.floor(worldY / renderer.tileSize);
+            return { x: tx, y: ty };
+        }
+
+        function isInGrid(tx, ty) {
+            if (!renderer.layout) return false;
+            return tx >= 0 && ty >= 0 && tx < renderer.layout.width && ty < renderer.layout.height;
+        }
+
+        // --- Undo/Redo system ---
+        var MAX_HISTORY = 50;
+        var undoStack = [];
+        var redoStack = [];
+
+        function cloneLayout() {
+            return {
+                tiles: JSON.parse(JSON.stringify(renderer.layout.tiles || [])),
+                furniture: JSON.parse(JSON.stringify(renderer.layout.furniture || [])),
+                seats: JSON.parse(JSON.stringify(renderer.layout.seats || []))
+            };
+        }
+
+        function pushUndo() {
+            undoStack.push(cloneLayout());
+            if (undoStack.length > MAX_HISTORY) undoStack.shift();
+            redoStack = [];
+        }
+
+        function restoreSnapshot(snap) {
+            renderer.layout.tiles = JSON.parse(JSON.stringify(snap.tiles));
+            renderer.layout.furniture = JSON.parse(JSON.stringify(snap.furniture));
+            renderer.layout.seats = JSON.parse(JSON.stringify(snap.seats));
+            renderer.tileMap.clear();
+            for (var i = 0; i < renderer.layout.tiles.length; i++) {
+                var t = renderer.layout.tiles[i];
+                renderer.tileMap.set(t.x + ',' + t.y, t);
+            }
+            renderer.staticDirty = true;
+            renderer._obstacleDirty = true;
+        }
+
+        function undo() {
+            if (undoStack.length === 0) return;
+            redoStack.push(cloneLayout());
+            restoreSnapshot(undoStack.pop());
+        }
+
+        function redo() {
+            if (redoStack.length === 0) return;
+            undoStack.push(cloneLayout());
+            restoreSnapshot(redoStack.pop());
+        }
+
+        function applyTileTool(tx, ty) {
+            if (!isInGrid(tx, ty) || !renderer.layout) return;
+            var key = tx + ',' + ty;
+            var tileMap = renderer.tileMap;
+
+            if (selectedTool === 'floor') {
+                // Remove wall tile if present
+                if (tileMap.has(key) && tileMap.get(key).type === 'wall') {
+                    renderer.layout.tiles = renderer.layout.tiles.filter(function(t) {
+                        return !(t.x === tx && t.y === ty);
+                    });
+                    tileMap.delete(key);
+                    renderer._obstacleDirty = true;
+                }
+                // Remove any existing floor tile at this position
+                if (tileMap.has(key) && tileMap.get(key).type === 'floor') {
+                    renderer.layout.tiles = renderer.layout.tiles.filter(function(t) {
+                        return !(t.x === tx && t.y === ty);
+                    });
+                    tileMap.delete(key);
+                }
+                // Add custom floor tile if non-default color selected
+                if (selectedFloorColor !== 'default') {
+                    var floorTile = { x: tx, y: ty, type: 'floor', color: selectedFloorColor };
+                    renderer.layout.tiles.push(floorTile);
+                    tileMap.set(key, floorTile);
+                }
+                renderer.staticDirty = true;
+            } else if (selectedTool === 'wall') {
+                // Don't place wall on existing wall
+                if (tileMap.has(key)) return;
+                // Don't place wall on furniture
+                if (renderer.layout.furniture) {
+                    for (var i = 0; i < renderer.layout.furniture.length; i++) {
+                        if (renderer.layout.furniture[i].x === tx && renderer.layout.furniture[i].y === ty) return;
+                    }
+                }
+                // Don't place wall on seats
+                if (renderer.layout.seats) {
+                    for (var i = 0; i < renderer.layout.seats.length; i++) {
+                        if (renderer.layout.seats[i].x === tx && renderer.layout.seats[i].y === ty) return;
+                    }
+                }
+                var newTile = { x: tx, y: ty, type: 'wall', pattern: 0, color: WALL_COLOR };
+                renderer.layout.tiles.push(newTile);
+                tileMap.set(key, newTile);
+                renderer.staticDirty = true;
+                renderer._obstacleDirty = true;
+            } else if (selectedTool === 'eraser') {
+                // Remove whatever tile is at this position (wall, floor, or custom)
+                if (tileMap.has(key)) {
+                    var removedType = tileMap.get(key).type;
+                    renderer.layout.tiles = renderer.layout.tiles.filter(function(t) {
+                        return !(t.x === tx && t.y === ty);
+                    });
+                    tileMap.delete(key);
+                    renderer.staticDirty = true;
+                    if (removedType === 'wall') renderer._obstacleDirty = true;
+                }
+                // Also remove furniture at this position
+                if (renderer.layout.furniture) {
+                    var prevLen = renderer.layout.furniture.length;
+                    renderer.layout.furniture = renderer.layout.furniture.filter(function(f) {
+                        return !(f.x === tx && f.y === ty);
+                    });
+                    if (renderer.layout.furniture.length !== prevLen) {
+                        renderer._obstacleDirty = true;
+                    }
+                }
+                // Remove seat at this position
+                if (renderer.layout.seats) {
+                    renderer.layout.seats = renderer.layout.seats.filter(function(s) {
+                        return !(s.x === tx && s.y === ty);
+                    });
+                }
+            }
+        }
+
+        // --- Furniture collision detection ---
+        function findFurnitureAt(tx, ty) {
+            if (!renderer.layout || !renderer.layout.furniture) return null;
+            for (var i = 0; i < renderer.layout.furniture.length; i++) {
+                var f = renderer.layout.furniture[i];
+                if (f.x === tx && f.y === ty) return f;
+            }
+            return null;
+        }
+
+        function canPlaceFurniture(tx, ty) {
+            if (!isInGrid(tx, ty)) return false;
+            var key = tx + ',' + ty;
+            // Can't place on walls
+            if (renderer.tileMap.has(key) && renderer.tileMap.get(key).type === 'wall') return false;
+            // Can't place on other furniture
+            if (findFurnitureAt(tx, ty)) return false;
+            return true;
+        }
+
+        function generateFurnitureId(type) {
+            var counter = 1;
+            if (renderer.layout && renderer.layout.furniture) {
+                for (var i = 0; i < renderer.layout.furniture.length; i++) {
+                    if (renderer.layout.furniture[i].type === type) counter++;
+                }
+            }
+            return type + '-' + counter;
+        }
+
+        var FURNITURE_COLORS = {
+            desk: '#aa8855', chair: '#666688', pc: '#334455',
+            bookshelf: '#8B4513', plant: '#228B22', lamp: '#FFD700',
+            whiteboard: '#dddddd', cooler: '#aaddff'
+        };
+
+        // --- Canvas drawing events (edit mode) ---
+        canvas.addEventListener('mousedown', function(e) {
+            if (!editMode || !selectedTool) return;
+            var rect = canvas.getBoundingClientRect();
+            var tile = canvasToTile(e.clientX - rect.left, e.clientY - rect.top);
+
+            if (e.button === 2) {
+                // Right-click: delete furniture at tile
+                var furn = findFurnitureAt(tile.x, tile.y);
+                if (furn) {
+                    pushUndo();
+                    renderer.layout.furniture = renderer.layout.furniture.filter(function(f) {
+                        return f !== furn;
+                    });
+                    renderer._obstacleDirty = true;
+                }
+                return;
+            }
+
+            if (e.button !== 0) return;
+
+            if (selectedTool === 'furniture') {
+                // Check if clicking on existing furniture to drag it
+                var existing = findFurnitureAt(tile.x, tile.y);
+                if (existing) {
+                    pushUndo();
+                    furnitureDragging = existing;
+                    furnitureDragOrigPos = { x: existing.x, y: existing.y };
+                } else if (canPlaceFurniture(tile.x, tile.y)) {
+                    pushUndo();
+                    // Place new furniture
+                    if (!renderer.layout.furniture) renderer.layout.furniture = [];
+                    var newFurn = {
+                        id: generateFurnitureId(selectedFurniture),
+                        type: selectedFurniture,
+                        x: tile.x,
+                        y: tile.y,
+                        rotation: furnitureRotation,
+                        color: FURNITURE_COLORS[selectedFurniture] || '#888888'
+                    };
+                    renderer.layout.furniture.push(newFurn);
+                    renderer._obstacleDirty = true;
+                }
+                return;
+            }
+            if (selectedTool === 'seat') {
+                // US-020: Toggle seat on/off, cycle facing direction
+                pushUndo();
+                var existingSeatIdx = -1;
+                if (renderer.layout.seats) {
+                    for (var si = 0; si < renderer.layout.seats.length; si++) {
+                        if (renderer.layout.seats[si].x === tile.x && renderer.layout.seats[si].y === tile.y) {
+                            existingSeatIdx = si;
+                            break;
+                        }
+                    }
+                }
+                if (existingSeatIdx >= 0) {
+                    // Cycle facing: up → right → down → left
+                    var facings = ['up', 'right', 'down', 'left'];
+                    var curIdx = facings.indexOf(renderer.layout.seats[existingSeatIdx].facing || 'down');
+                    renderer.layout.seats[existingSeatIdx].facing = facings[(curIdx + 1) % facings.length];
+                } else if (isInGrid(tile.x, tile.y)) {
+                    // Place new seat
+                    if (!renderer.layout.seats) renderer.layout.seats = [];
+                    renderer.layout.seats.push({
+                        x: tile.x,
+                        y: tile.y,
+                        facing: 'down',
+                        assigned_agent: null
+                    });
+                    layoutSeats = renderer.layout.seats;
+                }
+                return;
+            }
+            pushUndo();
+            editDrawing = true;
+            applyTileTool(tile.x, tile.y);
+        });
+
+        canvas.addEventListener('mousemove', function(e) {
+            var rect = canvas.getBoundingClientRect();
+            var cx = e.clientX - rect.left;
+            var cy = e.clientY - rect.top;
+            var tile = canvasToTile(cx, cy);
+
+            if (editMode && isInGrid(tile.x, tile.y)) {
+                editHoverTile = tile;
+                canvas.style.cursor = selectedTool ? 'crosshair' : '';
+            } else {
+                editHoverTile = null;
+            }
+
+            // Drag furniture
+            if (furnitureDragging && editMode && isInGrid(tile.x, tile.y)) {
+                // Temporarily move to check collision (exclude self)
+                var origX = furnitureDragging.x;
+                var origY = furnitureDragging.y;
+                furnitureDragging.x = tile.x;
+                furnitureDragging.y = tile.y;
+                // Check if new position collides with any OTHER furniture
+                var collision = false;
+                if (renderer.layout && renderer.layout.furniture) {
+                    for (var i = 0; i < renderer.layout.furniture.length; i++) {
+                        var f = renderer.layout.furniture[i];
+                        if (f !== furnitureDragging && f.x === tile.x && f.y === tile.y) {
+                            collision = true;
+                            break;
+                        }
+                    }
+                }
+                // Also check wall collision
+                var key = tile.x + ',' + tile.y;
+                if (renderer.tileMap.has(key) && renderer.tileMap.get(key).type === 'wall') {
+                    collision = true;
+                }
+                if (collision) {
+                    furnitureDragging.x = origX;
+                    furnitureDragging.y = origY;
+                } else {
+                    renderer._obstacleDirty = true;
+                }
+            }
+
+            if (editDrawing && editMode && selectedTool) {
+                applyTileTool(tile.x, tile.y);
+            }
+        });
+
+        window.addEventListener('mouseup', function(e) {
+            if (e.button === 0) {
+                editDrawing = false;
+                furnitureDragging = null;
+                furnitureDragOrigPos = null;
+            }
+        });
+
+        canvas.addEventListener('mouseleave', function() {
+            editHoverTile = null;
+        });
+
+        // Prevent context menu on canvas (for right-click delete)
+        canvas.addEventListener('contextmenu', function(e) { e.preventDefault(); });
+
+        // --- Toast notification system ---
+        function showToast(message, type, duration) {
+            type = type || 'info';
+            duration = duration || 4000;
+            var toast = document.createElement('div');
+            toast.className = 'toast toast-' + type;
+            toast.textContent = message;
+            toastContainer.appendChild(toast);
+            requestAnimationFrame(function() { toast.classList.add('show'); });
+            setTimeout(function() {
+                toast.classList.remove('show');
+                setTimeout(function() { toast.remove(); }, 300);
+            }, duration);
+        }
+
+        // --- Layout validation ---
+        var DEFAULT_LAYOUT = { tiles: [], furniture: [], seats: [], width: 20, height: 27 };
+
+        function validateLayout(layout) {
+            if (!layout || typeof layout !== 'object') return false;
+            if (typeof layout.width !== 'number' || typeof layout.height !== 'number') return false;
+            if (layout.width <= 0 || layout.height <= 0) return false;
+            if (!Array.isArray(layout.tiles)) return false;
+            return true;
+        }
+
+        function safeLayout(layout) {
+            if (validateLayout(layout)) return layout;
+            showToast('布局数据损坏，使用默认布局', 'warning');
+            return DEFAULT_LAYOUT;
+        }
+
+        // --- Global error handler ---
+        window.onerror = function(msg, url, line) {
+            showToast('未知错误: ' + msg, 'error', 6000);
+            return false;
+        };
+
+        // --- Layout Import/Export (US-019) ---
+        var LAYOUT_VERSION = 1;
+
+        function exportLayout() {
+            if (!renderer.layout) return;
+            var data = {
+                version: LAYOUT_VERSION,
+                width: renderer.layout.width,
+                height: renderer.layout.height,
+                tiles: renderer.layout.tiles || [],
+                furniture: renderer.layout.furniture || [],
+                seats: renderer.layout.seats || []
+            };
+            var json = JSON.stringify(data, null, 2);
+            var blob = new Blob([json], { type: 'application/json' });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = 'pixel-office-layout.json';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('布局已导出', 'info');
+        }
+
+        function importLayout(file) {
+            var reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    var data = JSON.parse(e.target.result);
+                    if (!validateLayout(data)) {
+                        showToast('无效的布局文件：缺少必要字段', 'error');
+                        return;
+                    }
+                    // Version check — accept v1 or missing version
+                    if (data.version !== undefined && data.version > LAYOUT_VERSION) {
+                        showToast('不支持的布局版本: v' + data.version, 'error');
+                        return;
+                    }
+                    var layout = safeLayout(data);
+                    renderer.setLayout(layout);
+                    initSeats(layout.seats);
+                    camera.center(layout.width, layout.height, renderer.tileSize);
+                    // Clear undo/redo stacks since layout replaced
+                    undoStack = [];
+                    redoStack = [];
+                    showToast('布局导入成功', 'info');
+                } catch (err) {
+                    showToast('JSON 解析失败: ' + err.message, 'error');
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        function saveLayoutToServer() {
+            if (!renderer.layout || !wsClient) return;
+            var data = {
+                version: LAYOUT_VERSION,
+                width: renderer.layout.width,
+                height: renderer.layout.height,
+                tiles: renderer.layout.tiles || [],
+                furniture: renderer.layout.furniture || [],
+                seats: renderer.layout.seats || []
+            };
+            wsClient.send({ type: 'saveLayout', layout: data });
+            showToast('布局已保存到服务器', 'info');
+        }
+
+        document.getElementById('btn-export-layout').addEventListener('click', exportLayout);
+        document.getElementById('btn-import-layout').addEventListener('click', function() {
+            document.getElementById('layout-file-input').click();
+        });
+        document.getElementById('layout-file-input').addEventListener('change', function(e) {
+            if (e.target.files && e.target.files[0]) {
+                importLayout(e.target.files[0]);
+                e.target.value = ''; // reset so same file can be re-imported
+            }
+        });
+        document.getElementById('btn-save-layout').addEventListener('click', saveLayoutToServer);
+
+        const camera = new Camera(canvas);
+        const renderer = new OfficeRenderer(canvas, camera);
+        camera.attach();
+
+        // --- Zoom UI updates ---
+        function updateZoomUI() {
+            const z = camera.zoom.toFixed(1);
+            zoomLevelEl.textContent = z + 'x';
+            zoomInBtn.disabled = camera.atMaxZoom;
+            zoomOutBtn.disabled = camera.atMinZoom;
+        }
+
+        zoomInBtn.addEventListener('click', () => {
+            camera.zoomIn(canvas.width / 2, canvas.height / 2);
+            updateZoomUI();
+        });
+        zoomOutBtn.addEventListener('click', () => {
+            camera.zoomOut(canvas.width / 2, canvas.height / 2);
+            updateZoomUI();
+        });
+
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'e' || e.key === 'E') {
+                if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+                    toggleEditMode();
+                    return;
+                }
+            }
+            // R key: rotate furniture (preview or existing)
+            if ((e.key === 'r' || e.key === 'R') && editMode) {
+                if (!e.ctrlKey && !e.altKey && !e.metaKey) {
+                    if (selectedTool === 'furniture') {
+                        furnitureRotation = (furnitureRotation + 90) % 360;
+                    } else if (editHoverTile) {
+                        var furn = findFurnitureAt(editHoverTile.x, editHoverTile.y);
+                        if (furn) {
+                            pushUndo();
+                            furn.rotation = ((furn.rotation || 0) + 90) % 360;
+                        }
+                    }
+                    return;
+                }
+            }
+            // Delete key: delete furniture under cursor
+            if (e.key === 'Delete' && editMode && editHoverTile) {
+                var furnDel = findFurnitureAt(editHoverTile.x, editHoverTile.y);
+                if (furnDel) {
+                    pushUndo();
+                    renderer.layout.furniture = renderer.layout.furniture.filter(function(f) {
+                        return f !== furnDel;
+                    });
+                    renderer._obstacleDirty = true;
+                }
+                return;
+            }
+            // Undo/Redo
+            if (e.ctrlKey && e.key === 'z' && !e.shiftKey) {
+                e.preventDefault();
+                undo();
+                return;
+            }
+            if (e.ctrlKey && e.key === 'Z') {
+                e.preventDefault();
+                redo();
+                return;
+            }
+            if (e.ctrlKey && (e.key === '=' || e.key === '+')) {
+                e.preventDefault();
+                camera.zoomIn(canvas.width / 2, canvas.height / 2);
+                updateZoomUI();
+            } else if (e.ctrlKey && e.key === '-') {
+                e.preventDefault();
+                camera.zoomOut(canvas.width / 2, canvas.height / 2);
+                updateZoomUI();
+            }
+        });
+
+        canvas.addEventListener('wheel', () => { updateZoomUI(); }, { passive: true });
+
+        // --- Canvas click → select agent character ---
+        canvas.addEventListener('click', function(e) {
+            var rect = canvas.getBoundingClientRect();
+            var canvasX = e.clientX - rect.left;
+            var canvasY = e.clientY - rect.top;
+            // Transform to world coordinates
+            var worldX = (canvasX - camera.offsetX) / camera.zoom;
+            var worldY = (canvasY - camera.offsetY) / camera.zoom;
+            // Check characters (reverse order so topmost gets priority)
+            for (var i = renderer.characters.length - 1; i >= 0; i--) {
+                if (renderer.characters[i].hitTest(worldX, worldY)) {
+                    selectAgent(renderer.characters[i].id);
+                    return;
+                }
+            }
+        });
+
+        // --- FPS tracking ---
+        let frameCount = 0;
+        let lastFpsTime = performance.now();
+
+        function updateFps(now) {
+            frameCount++;
+            if (now - lastFpsTime >= 1000) {
+                fpsEl.textContent = frameCount + ' 帧/秒';
+                frameCount = 0;
+                lastFpsTime = now;
+            }
+        }
+
+        // --- US-012: Agent → Character management ---
+        var agentChars = {};      // agentId → Character
+        var seatOccupancy = {};   // seatIndex → agentId
+        var layoutSeats = [];     // seats from layout
+
+        function initSeats(seats) {
+            layoutSeats = seats || [];
+            seatOccupancy = {};
+        }
+
+        function assignSeat(agentId) {
+            for (var i = 0; i < layoutSeats.length; i++) {
+                if (!seatOccupancy[i]) {
+                    seatOccupancy[i] = agentId;
+                    renderer.updateOccupiedSeats(seatOccupancy, layoutSeats);
+                    return layoutSeats[i];
+                }
+            }
+            return null;
+        }
+
+        function freeSeat(agentId) {
+            for (var i in seatOccupancy) {
+                if (seatOccupancy[i] === agentId) {
+                    delete seatOccupancy[i];
+                    renderer.updateOccupiedSeats(seatOccupancy, layoutSeats);
+                    return;
+                }
+            }
+        }
+
+        function getGridSize() {
+            if (!renderer.layout) return { w: 0, h: 0 };
+            return { w: renderer.layout.width, h: renderer.layout.height };
+        }
+
+        function getOrCreateCharacter(agent) {
+            if (agentChars[agent.id]) return agentChars[agent.id];
+
+            var seat = assignSeat(agent.id);
+            var x, y;
+            if (seat) {
+                x = seat.x;
+                y = seat.y;
+            } else if (agent.parentId && agentChars[agent.parentId]) {
+                // US-023: Sub-agent — place near parent
+                var parent = agentChars[agent.parentId];
+                var grid = getGridSize();
+                var obstacles = renderer.getObstacles();
+                x = parent.tileX;
+                y = parent.tileY;
+                var offsets = [{dx:1,dy:0},{dx:-1,dy:0},{dx:0,dy:1},{dx:0,dy:-1}];
+                for (var i = 0; i < offsets.length; i++) {
+                    var nx = parent.tileX + offsets[i].dx;
+                    var ny = parent.tileY + offsets[i].dy;
+                    if (nx >= 0 && nx < grid.w && ny >= 0 && ny < grid.h && !obstacles.has(nx + ',' + ny)) {
+                        x = nx;
+                        y = ny;
+                        break;
+                    }
+                }
+            } else {
+                // No seat and no parent — place at a random walkable tile
+                var grid = getGridSize();
+                var obstacles = renderer.getObstacles();
+                x = 1; y = 1;
+                for (var attempts = 0; attempts < 50; attempts++) {
+                    var rx = Math.floor(Math.random() * grid.w);
+                    var ry = Math.floor(Math.random() * grid.h);
+                    if (!obstacles.has(rx + ',' + ry)) { x = rx; y = ry; break; }
+                }
+            }
+
+            var ch = new Character(agent.id, agent.name || ('Agent ' + agent.id), x, y);
+            ch.seatX = x;
+            ch.seatY = y;
+            if (agent.parentId) ch.parentId = agent.parentId;
+
+            // Spawn effect for new agents in spawning state
+            if (agent.status === 'spawning') {
+                ch.visible = false;
+                SpawnEffects.addSpawn(x, y, 32, function() {
+                    ch.visible = true;
+                });
+            }
+
+            // US-025: Play spawn sound
+            SoundManager.playSpawn();
+
+            renderer.characters.push(ch);
+            agentChars[agent.id] = ch;
+            return ch;
+        }
+
+        function removeAgentCharacter(agentId) {
+            var ch = agentChars[agentId];
+            if (ch) {
+                var idx = renderer.characters.indexOf(ch);
+                if (idx >= 0) renderer.characters.splice(idx, 1);
+                delete agentChars[agentId];
+            }
+            freeSeat(agentId);
+        }
+
+        // --- Render loop ---
+        let lastFrameTime = 0;
+        var wanderTimer = 0;
+        var WANDER_INTERVAL = 4000; // 4 seconds between idle wander moves
+
+        function renderLoop(now) {
+            const dt = lastFrameTime ? (now - lastFrameTime) : 16;
+            lastFrameTime = now;
+
+            // Update characters animation and movement
+            for (const char of renderer.characters) {
+                char.update(dt);
+            }
+
+            // Update spawn/despawn effects
+            SpawnEffects.update(dt);
+
+            // US-012: Idle wander — move idle agents to random tiles
+            wanderTimer += dt;
+            if (wanderTimer >= WANDER_INTERVAL) {
+                wanderTimer -= WANDER_INTERVAL;
+                wanderIdleAgents();
+            }
+
+            renderer.render();
+            updateFps(now);
+            requestAnimationFrame(renderLoop);
+        }
+
+        function wanderIdleAgents() {
+            var grid = getGridSize();
+            if (!grid.w) return;
+            var obstacles = renderer.getObstacles();
+
+            for (var id in agentChars) {
+                var ch = agentChars[id];
+                if (ch.agentStatus !== 'idle' || ch.moving) continue;
+
+                var attempts = 0;
+                while (attempts < 50) {
+                    var rx = Math.floor(Math.random() * grid.w);
+                    var ry = Math.floor(Math.random() * grid.h);
+                    if (!obstacles.has(rx + ',' + ry)) {
+                        ch.moveTo(rx, ry, function() { return renderer.getObstacles(); }, grid.w, grid.h);
+                        break;
+                    }
+                    attempts++;
+                }
+            }
+        }
+
+        // --- Canvas resize ---
+        function resizeCanvas() {
+            const parent = canvas.parentElement;
+            const panelW = agentPanel.classList.contains('collapsed') ? 36 : 280;
+            const editW = editToolbar.classList.contains('open') ? 180 : 0;
+            const w = parent.clientWidth - panelW - editW;
+            const h = parent.clientHeight;
+            renderer.resize(w, h);
+            if (renderer.layout) {
+                // Auto-fit zoom so layout fills the viewport
+                var lw = renderer.layout.width * renderer.tileSize;
+                var lh = renderer.layout.height * renderer.tileSize;
+                var fitZoom = Math.min(w / lw, h / lh);
+                // Clamp to zoom range
+                fitZoom = Math.max(camera.MIN_ZOOM, Math.min(camera.MAX_ZOOM, fitZoom));
+                camera.zoom = fitZoom;
+                camera.center(renderer.layout.width, renderer.layout.height, renderer.tileSize);
+                updateZoomUI();
+            }
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        // --- WebSocket via PixelOfficeWS module ---
+        const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = wsProtocol + '//' + location.host + '/ws';
+
+        function handleMessage(msg) {
+            if (msg.type === 'init') {
+                if (msg.layout) {
+                    var layout = safeLayout(msg.layout);
+                    if (msg.layoutFallback) {
+                        showToast('布局文件损坏，使用默认布局', 'warning');
+                    }
+                    renderer.setLayout(layout);
+                    initSeats(layout.seats);
+                    resizeCanvas();
+                }
+                SpriteCache.init();
+
+                // Process existing agents from init
+                if (msg.agents && msg.agents.length) {
+                    for (var i = 0; i < msg.agents.length; i++) {
+                        var agent = msg.agents[i];
+                        var ch = getOrCreateCharacter(agent);
+                        ch.setAgentStatus(agent.status || 'spawning',
+                            function() { return renderer.getObstacles(); },
+                            renderer.layout ? renderer.layout.width : 0,
+                            renderer.layout ? renderer.layout.height : 0);
+                        ch.currentTool = agent.tool || null;
+                        ch.lastMessage = agent.lastMessage || '';
+                        if (agent.parentId) ch.parentId = agent.parentId;
+                    }
+                    updateAgentList(msg.agents);
+                }
+            } else if (msg.type === 'agentUpdate') {
+                handleAgentUpdate(msg.agent);
+            } else if (msg.type === 'agentRemove') {
+                handleAgentRemove(msg.agentId);
+            }
+        }
+
+        function handleAgentUpdate(agent) {
+            if (!agent || !agent.id) return;
+            var grid = getGridSize();
+            var ch = getOrCreateCharacter(agent);
+            ch.setAgentStatus(agent.status || 'spawning',
+                function() { return renderer.getObstacles(); }, grid.w, grid.h);
+            // US-022/023: Sync bubble data and parent reference
+            ch.currentTool = agent.tool || null;
+            ch.lastMessage = agent.lastMessage || '';
+            if (agent.parentId) ch.parentId = agent.parentId;
+            // US-025: Permission request sound
+            if (agent.status === 'waiting_permission') {
+                SoundManager.playPermission();
+            }
+            updateAgentElement(agent);
+        }
+
+        var despawningAgents = {};
+
+        function handleAgentRemove(agentId) {
+            if (despawningAgents[agentId]) return;
+            var ch = agentChars[agentId];
+            if (ch) {
+                despawningAgents[agentId] = true;
+                ch.visible = false;
+                var px = ch.moving ? ch.pixelX : ch.tileX * 32;
+                var py = ch.moving ? ch.pixelY : ch.tileY * 32;
+                delete agentChars[agentId];
+                removeAgent(agentId);
+                SpawnEffects.addDespawn(px, py, 32, function() {
+                    var idx = renderer.characters.indexOf(ch);
+                    if (idx >= 0) renderer.characters.splice(idx, 1);
+                    freeSeat(agentId);
+                    delete despawningAgents[agentId];
+                });
+            } else {
+                removeAgent(agentId);
+            }
+        }
+
+        // --- Agent panel ---
+        var selectedAgentId = null;
+        var agentDataMap = {};  // agentId → agent data object
+
+        // Status display labels
+        var STATUS_LABELS = {
+            spawning: '生成中', working: '工作中', typing: '编写中',
+            searching: '搜索中', reading: '阅读中',
+            running_command: '执行命令', waiting_permission: '等待授权',
+            idle: '空闲', despawning: '消失中'
+        };
+
+        function updateAgentList(agents) {
+            agentListEl.innerHTML = '';
+            agentDataMap = {};
+            for (var i = 0; i < agents.length; i++) {
+                agentDataMap[agents[i].id] = agents[i];
+                addAgentElement(agents[i]);
+            }
+            if (selectedAgentId && agentDataMap[selectedAgentId]) {
+                selectAgent(selectedAgentId);
+            }
+        }
+
+        function addAgentElement(agent) {
+            agentDataMap[agent.id] = agent;
+            var div = document.createElement('div');
+            div.className = 'agent-item';
+            div.id = 'agent-' + agent.id;
+            div.innerHTML = buildAgentItemHTML(agent);
+            div.addEventListener('click', function() { selectAgent(agent.id); });
+            agentListEl.appendChild(div);
+        }
+
+        function buildAgentItemHTML(agent) {
+            var status = agent.status || 'spawning';
+            var name = agent.name || 'Agent';
+            var msg = agent.lastMessage || '';
+            if (msg.length > 40) msg = msg.substring(0, 40) + '...';
+            return '<div class="agent-top-row">' +
+                '<span><span class="status-dot ' + status + '"></span>' +
+                '<span class="agent-name">' + escapeHTML(name) + '</span></span>' +
+                '<span class="agent-status-text">' + (STATUS_LABELS[status] || status) + '</span>' +
+                '</div>' +
+                (msg ? '<div class="agent-msg-preview">' + escapeHTML(msg) + '</div>' : '');
+        }
+
+        function updateAgentElement(agent) {
+            agentDataMap[agent.id] = agent;
+            var el = document.getElementById('agent-' + agent.id);
+            if (!el) {
+                addAgentElement(agent);
+                return;
+            }
+            el.innerHTML = buildAgentItemHTML(agent);
+            if (selectedAgentId === agent.id) {
+                el.classList.add('selected');
+                showAgentDetail(agent);
+            }
+        }
+
+        function removeAgent(id) {
+            var el = document.getElementById('agent-' + id);
+            if (el) el.remove();
+            delete agentDataMap[id];
+            if (selectedAgentId === id) {
+                selectedAgentId = null;
+                document.getElementById('agent-detail').style.display = 'none';
+            }
+        }
+
+        function selectAgent(agentId) {
+            // Deselect previous
+            var prev = document.querySelector('.agent-item.selected');
+            if (prev) prev.classList.remove('selected');
+            // Select new
+            selectedAgentId = agentId;
+            var el = document.getElementById('agent-' + agentId);
+            if (el) el.classList.add('selected');
+            var agent = agentDataMap[agentId];
+            if (agent) showAgentDetail(agent);
+        }
+
+        function showAgentDetail(agent) {
+            var detail = document.getElementById('agent-detail');
+            var status = agent.status || 'spawning';
+            detail.style.display = 'block';
+            detail.innerHTML =
+                '<div class="detail-row"><span class="detail-label">模型</span><span class="detail-value">' + escapeHTML(agent.model || '-') + '</span></div>' +
+                '<div class="detail-row"><span class="detail-label">状态</span><span class="detail-value"><span class="status-dot ' + status + '" style="margin-right:4px"></span>' + (STATUS_LABELS[status] || status) + '</span></div>' +
+                '<div class="detail-row"><span class="detail-label">工具</span><span class="detail-value">' + escapeHTML(agent.tool || '-') + '</span></div>' +
+                '<div class="detail-row"><span class="detail-label">会话</span><span class="detail-value">' + escapeHTML(agent.id || '-') + '</span></div>' +
+                (agent.lastMessage ? '<div class="detail-msg">' + escapeHTML(agent.lastMessage) + '</div>' : '');
+        }
+
+        function escapeHTML(str) {
+            var d = document.createElement('div');
+            d.textContent = str;
+            return d.innerHTML;
+        }
+
+        // --- Panel collapse ---
+        collapseBtn.addEventListener('click', function() {
+            agentPanel.classList.toggle('collapsed');
+            collapseBtn.textContent = agentPanel.classList.contains('collapsed') ? '▶' : '◀';
+            resizeCanvas();
+        });
+
+        const wsClient = new PixelOfficeWS(wsUrl, {
+            onOpen: function() {
+                statusEl.textContent = '已连接';
+                statusEl.className = 'connected';
+                wsClient.requestSync();
+            },
+            onClose: function() {
+                statusEl.textContent = '已断开';
+                statusEl.className = 'disconnected';
+            },
+            onMessage: handleMessage,
+        });
+
+        // --- Start ---
+        wsClient.connect();
+        requestAnimationFrame(renderLoop);
+    </script>
+</body>
+</html>

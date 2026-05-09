@@ -1,0 +1,3 @@
+aiohttp>=3.9
+watchdog>=4.0
+PyYAML>=6.0

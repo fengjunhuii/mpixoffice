@@ -1,0 +1,11 @@
+# Pixel Office Python Standalone Configuration
+server:
+  host: "localhost"
+  port: 8765
+
+watch:
+  path: "~/.claude/projects"
+
+timeouts:
+  idle_timeout: 30       # seconds before agent goes idle
+  session_timeout: 600   # seconds before agent despawns
