@@ -8,7 +8,7 @@ class Camera {
         this.offsetY = 0;
         this.zoom = 1;
 
-        this.MIN_ZOOM = 1;
+        this.MIN_ZOOM = 0.3;
         this.MAX_ZOOM = 10;
         this.ZOOM_STEP = 0.15;
 

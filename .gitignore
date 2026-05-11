@@ -24,6 +24,13 @@ env/
 Thumbs.db
 
 # Tools
+node_modules/
+.env
+.env.*
+__pycache__/
+*.pyc
+.DS_Store
+Thumbs.db
 .omc/
 .pytest_cache/
 .mypy_cache/

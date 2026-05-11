@@ -40,8 +40,17 @@
             display: flex;
             position: relative;
         }
-        #office-canvas {
+        #canvas-wrap {
             flex: 1;
+            position: relative;
+            min-width: 0;
+            min-height: 0;
+            overflow: hidden;
+        }
+        #office-canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
             display: block;
         }
         #agent-panel {
@@ -125,13 +134,59 @@
             overflow: hidden;
             text-overflow: ellipsis;
         }
-        #agent-detail {
+        #session-log {
             border-top: 1px solid #0f3460;
-            padding: 12px;
-            font-size: 12px;
-            max-height: 300px;
-            overflow-y: auto;
+            height: 220px;
+            min-height: 220px;
+            display: none;
+            flex-direction: column;
         }
+        .session-log-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 8px;
+            border-bottom: 1px solid #0f3460;
+            flex-shrink: 0;
+        }
+        .session-log-title {
+            font-size: 11px;
+            color: #e94560;
+            text-transform: uppercase;
+        }
+        .session-log-agent {
+            font-size: 11px;
+            color: #4ecca3;
+            max-width: 160px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        #session-log-content {
+            flex: 1;
+            overflow-y: auto;
+            padding: 6px 8px;
+            font-size: 11px;
+        }
+        .log-info-section {
+            padding: 4px 0 6px;
+            border-bottom: 1px solid rgba(15, 52, 96, 0.5);
+            margin-bottom: 4px;
+        }
+        .log-info-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 2px;
+        }
+        .log-info-label { color: #888; font-size: 10px; }
+        .log-info-value { color: #e0e0e0; font-size: 10px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+        .log-entry {
+            padding: 2px 0;
+            border-bottom: 1px solid rgba(15, 52, 96, 0.3);
+        }
+        .log-time { color: #555; font-size: 10px; margin-right: 4px; }
+        .log-status-change { color: #4ecca3; }
+        .log-msg-text { color: #ccc; word-break: break-all; }
         .detail-row {
             display: flex;
             justify-content: space-between;
@@ -348,7 +403,9 @@
             <button class="edit-tool-btn" id="btn-save-layout"><span class="edit-tool-icon">💾</span>保存到服务器</button>
             <input type="file" id="layout-file-input" accept=".json" style="display:none;">
         </div>
-        <canvas id="office-canvas"></canvas>
+        <div id="canvas-wrap">
+            <canvas id="office-canvas"></canvas>
+        </div>
         <div id="agent-panel">
             <div class="panel-header">
                 <span class="panel-title">代理</span>
@@ -357,7 +414,13 @@
             <div id="agent-list-wrap">
                 <div id="agent-list"></div>
             </div>
-            <div id="agent-detail" style="display:none;"></div>
+            <div id="session-log">
+                <div class="session-log-header">
+                    <span class="session-log-title">会话日志</span>
+                    <span id="session-log-agent" class="session-log-agent"></span>
+                </div>
+                <div id="session-log-content"></div>
+            </div>
         </div>
     </div>
     <div id="toast-container"></div>
@@ -1170,11 +1233,10 @@
 
         // --- Canvas resize ---
         function resizeCanvas() {
-            const parent = canvas.parentElement;
-            const panelW = agentPanel.classList.contains('collapsed') ? 36 : 280;
-            const editW = editToolbar.classList.contains('open') ? 180 : 0;
-            const w = parent.clientWidth - panelW - editW;
-            const h = parent.clientHeight;
+            var wrap = document.getElementById('canvas-wrap');
+            var w = wrap.clientWidth;
+            var h = wrap.clientHeight;
+            if (w <= 0 || h <= 0) return;
             renderer.resize(w, h);
             if (renderer.layout) {
                 // Auto-fit zoom so layout fills the viewport
@@ -1189,6 +1251,11 @@
             }
         }
         window.addEventListener('resize', resizeCanvas);
+        // ResizeObserver for robust canvas sizing
+        if (typeof ResizeObserver !== 'undefined') {
+            var canvasResizeObs = new ResizeObserver(function() { resizeCanvas(); });
+            canvasResizeObs.observe(document.getElementById('canvas-wrap'));
+        }
         resizeCanvas();
 
         // --- WebSocket via PixelOfficeWS module ---
@@ -1273,6 +1340,8 @@
         // --- Agent panel ---
         var selectedAgentId = null;
         var agentDataMap = {};  // agentId → agent data object
+        var agentSessionLogs = {};  // agentId → [{time, type, text}]
+        var agentPrevState = {};    // agentId → {status, lastMessage}
 
         // Status display labels
         var STATUS_LABELS = {
@@ -1281,6 +1350,60 @@
             running_command: '执行命令', waiting_permission: '等待授权',
             idle: '空闲', despawning: '消失中'
         };
+
+        // Auto-scroll agent list to bottom if user is near the bottom
+        function autoScrollAgentList() {
+            var wrap = document.getElementById('agent-list-wrap');
+            if (!wrap) return;
+            var nearBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 60;
+            if (nearBottom) {
+                wrap.scrollTop = wrap.scrollHeight;
+            }
+        }
+
+        // Auto-scroll session log to bottom
+        function autoScrollSessionLog() {
+            var content = document.getElementById('session-log-content');
+            if (content) {
+                content.scrollTop = content.scrollHeight;
+            }
+        }
+
+        // Get current time string HH:MM:SS
+        function timeNow() {
+            var d = new Date();
+            return d.getHours().toString().padStart(2, '0') + ':' +
+                   d.getMinutes().toString().padStart(2, '0') + ':' +
+                   d.getSeconds().toString().padStart(2, '0');
+        }
+
+        // Track agent message/status changes into session log
+        function trackAgentLog(agent) {
+            if (!agent || !agent.id) return;
+            if (!agentSessionLogs[agent.id]) agentSessionLogs[agent.id] = [];
+            var prev = agentPrevState[agent.id] || {};
+            var entries = agentSessionLogs[agent.id];
+
+            // Track status change
+            var newStatus = agent.status || 'spawning';
+            if (prev.status !== undefined && prev.status !== newStatus) {
+                entries.push({ time: timeNow(), type: 'status', text: STATUS_LABELS[newStatus] || newStatus });
+            } else if (prev.status === undefined) {
+                // First time seeing this agent
+                entries.push({ time: timeNow(), type: 'status', text: STATUS_LABELS[newStatus] || newStatus });
+            }
+
+            // Track new message
+            var newMsg = agent.lastMessage || '';
+            if (newMsg && newMsg !== prev.lastMessage) {
+                entries.push({ time: timeNow(), type: 'message', text: newMsg });
+            }
+
+            // Keep only last 200 entries per agent
+            if (entries.length > 200) entries.splice(0, entries.length - 200);
+
+            agentPrevState[agent.id] = { status: newStatus, lastMessage: newMsg };
+        }
 
         function updateAgentList(agents) {
             agentListEl.innerHTML = '';
@@ -1296,12 +1419,14 @@
 
         function addAgentElement(agent) {
             agentDataMap[agent.id] = agent;
+            trackAgentLog(agent);
             var div = document.createElement('div');
             div.className = 'agent-item';
             div.id = 'agent-' + agent.id;
             div.innerHTML = buildAgentItemHTML(agent);
             div.addEventListener('click', function() { selectAgent(agent.id); });
             agentListEl.appendChild(div);
+            autoScrollAgentList();
         }
 
         function buildAgentItemHTML(agent) {
@@ -1319,6 +1444,7 @@
 
         function updateAgentElement(agent) {
             agentDataMap[agent.id] = agent;
+            trackAgentLog(agent);
             var el = document.getElementById('agent-' + agent.id);
             if (!el) {
                 addAgentElement(agent);
@@ -1327,17 +1453,20 @@
             el.innerHTML = buildAgentItemHTML(agent);
             if (selectedAgentId === agent.id) {
                 el.classList.add('selected');
-                showAgentDetail(agent);
+                showSessionLog(agent);
             }
+            autoScrollAgentList();
         }
 
         function removeAgent(id) {
             var el = document.getElementById('agent-' + id);
             if (el) el.remove();
             delete agentDataMap[id];
+            delete agentSessionLogs[id];
+            delete agentPrevState[id];
             if (selectedAgentId === id) {
                 selectedAgentId = null;
-                document.getElementById('agent-detail').style.display = 'none';
+                document.getElementById('session-log').style.display = 'none';
             }
         }
 
@@ -1350,19 +1479,40 @@
             var el = document.getElementById('agent-' + agentId);
             if (el) el.classList.add('selected');
             var agent = agentDataMap[agentId];
-            if (agent) showAgentDetail(agent);
+            if (agent) showSessionLog(agent);
         }
 
-        function showAgentDetail(agent) {
-            var detail = document.getElementById('agent-detail');
+        function showSessionLog(agent) {
+            var logPanel = document.getElementById('session-log');
+            var logContent = document.getElementById('session-log-content');
+            var logAgentName = document.getElementById('session-log-agent');
+            if (!logPanel || !logContent) return;
+
             var status = agent.status || 'spawning';
-            detail.style.display = 'block';
-            detail.innerHTML =
-                '<div class="detail-row"><span class="detail-label">模型</span><span class="detail-value">' + escapeHTML(agent.model || '-') + '</span></div>' +
-                '<div class="detail-row"><span class="detail-label">状态</span><span class="detail-value"><span class="status-dot ' + status + '" style="margin-right:4px"></span>' + (STATUS_LABELS[status] || status) + '</span></div>' +
-                '<div class="detail-row"><span class="detail-label">工具</span><span class="detail-value">' + escapeHTML(agent.tool || '-') + '</span></div>' +
-                '<div class="detail-row"><span class="detail-label">会话</span><span class="detail-value">' + escapeHTML(agent.id || '-') + '</span></div>' +
-                (agent.lastMessage ? '<div class="detail-msg">' + escapeHTML(agent.lastMessage) + '</div>' : '');
+            logAgentName.textContent = agent.name || agent.id;
+
+            // Build HTML: info section + log entries
+            var html = '<div class="log-info-section">' +
+                '<div class="log-info-row"><span class="log-info-label">模型</span><span class="log-info-value">' + escapeHTML(agent.model || '-') + '</span></div>' +
+                '<div class="log-info-row"><span class="log-info-label">状态</span><span class="log-info-value"><span class="status-dot ' + status + '" style="margin-right:4px;width:6px;height:6px;"></span>' + (STATUS_LABELS[status] || status) + '</span></div>' +
+                '<div class="log-info-row"><span class="log-info-label">工具</span><span class="log-info-value">' + escapeHTML(agent.tool || '-') + '</span></div>' +
+                '<div class="log-info-row"><span class="log-info-label">会话</span><span class="log-info-value">' + escapeHTML(agent.id || '-') + '</span></div>' +
+                '</div>';
+
+            // Add log entries
+            var entries = agentSessionLogs[agent.id] || [];
+            for (var i = 0; i < entries.length; i++) {
+                var e = entries[i];
+                if (e.type === 'status') {
+                    html += '<div class="log-entry"><span class="log-time">' + e.time + '</span><span class="log-status-change">' + escapeHTML(e.text) + '</span></div>';
+                } else {
+                    html += '<div class="log-entry"><span class="log-time">' + e.time + '</span><span class="log-msg-text">' + escapeHTML(e.text) + '</span></div>';
+                }
+            }
+
+            logContent.innerHTML = html;
+            logPanel.style.display = 'flex';
+            autoScrollSessionLog();
         }
 
         function escapeHTML(str) {
