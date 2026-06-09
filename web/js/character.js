@@ -44,6 +44,7 @@ var Character = (function() {
         this.seatY = tileY || 0;
 
         this.visible = true;
+        this.opacity = 1.0;
 
         // US-022: Bubble data
         this.currentTool = null;
@@ -167,7 +168,17 @@ var Character = (function() {
             py = this.tileY * ts;
         }
 
+        ctx.save();
+        if (this.opacity != null && this.opacity < 1.0) {
+            ctx.globalAlpha = this.opacity;
+        }
+        // US-031: Zombie visual — gray + semi-transparent
+        if (this.isZombie) {
+            ctx.globalAlpha = 0.4;
+            ctx.filter = 'grayscale(1)';
+        }
         ctx.drawImage(cachedFrame, px, py, ts, ts);
+        ctx.restore();
     };
 
     // US-024: Render name label above character sprite
@@ -185,6 +196,7 @@ var Character = (function() {
         }
 
         ctx.save();
+        if (this.opacity != null && this.opacity < 1.0) ctx.globalAlpha = this.opacity;
         ctx.font = '7px monospace';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'bottom';
@@ -193,6 +205,20 @@ var Character = (function() {
         var tw = metrics.width + 4;
         var th = 10;
         var labelY = py - 3;
+
+        // US-031: Zombie label above name
+        if (this.isZombie) {
+            var zText = '\uD83D\uDC80 \u65E0\u54CD\u5E94'; // 💀 无响应
+            var zMetrics = ctx.measureText(zText);
+            var zw = zMetrics.width + 4;
+            var zh = 10;
+            var zy = py - 3 - th - 1;
+            ctx.fillStyle = 'rgba(180,0,0,0.8)';
+            ctx.fillRect(px + ts / 2 - zw / 2, zy - zh, zw, zh);
+            ctx.fillStyle = '#ff4444';
+            ctx.fillText(zText, px + ts / 2, zy);
+            labelY = zy - 1;
+        }
 
         // Background pill — high opacity to handle overlap
         ctx.fillStyle = 'rgba(0,0,0,0.75)';
@@ -247,6 +273,9 @@ var Character = (function() {
         var alpha = 0.85;
         if (bubble.pulse) {
             alpha = 0.5 + 0.35 * Math.sin(time / 400);
+        }
+        if (this.opacity != null && this.opacity < 1.0) {
+            alpha *= this.opacity;
         }
 
         // Background rounded rect

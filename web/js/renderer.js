@@ -250,20 +250,35 @@ class OfficeRenderer {
             this._drawSeat(this.ctx, seat, 0, 0);
         }
 
+        // US-034: Icon mode — simplified 8x8 rendering when agent count is very high
+        var iconMode = (typeof DegradationManager !== 'undefined') && DegradationManager.isIconMode();
+
         // Draw characters on top of scene
-        for (const char of this.characters) {
-            char.render(this.ctx, ts);
+        if (iconMode) {
+            var _now = performance.now();
+            for (const char of this.characters) {
+                this._drawIconCharacter(this.ctx, ts, char, _now);
+            }
+        } else {
+            for (const char of this.characters) {
+                char.render(this.ctx, ts);
+            }
+
+            // US-024: Draw name labels above characters
+            for (const char of this.characters) {
+                char.renderLabel(this.ctx, ts);
+            }
+
+            // US-022: Draw status bubbles above labels
+            var now = performance.now();
+            for (const char of this.characters) {
+                char.renderBubble(this.ctx, ts, now);
+            }
         }
 
-        // US-024: Draw name labels above characters
-        for (const char of this.characters) {
-            char.renderLabel(this.ctx, ts);
-        }
-
-        // US-022: Draw status bubbles above labels
-        var now = performance.now();
-        for (const char of this.characters) {
-            char.renderBubble(this.ctx, ts, now);
+        // US-020: Draw replay event bubbles
+        if (typeof ReplayManager !== 'undefined' && ReplayManager.isReplaying()) {
+            ReplayManager.renderReplayBubbles(this.ctx, ts, now);
         }
 
         // US-023: Draw sub-agent connection lines
@@ -324,6 +339,63 @@ class OfficeRenderer {
             ctx.fillText(taskName, cx, cy + ts + 10);
             ctx.restore();
         }
+    }
+
+    // US-034: Icon mode rendering — 8x8 pixel icon + status color ring
+    _drawIconCharacter(ctx, ts, char, now) {
+        if (!char.visible) return;
+
+        var px = char.moving ? char.pixelX : char.tileX * ts;
+        var py = char.moving ? char.pixelY : char.tileY * ts;
+
+        // Center of tile
+        var cx = px + ts / 2;
+        var cy = py + ts / 2;
+
+        // Status color ring
+        var statusColors = {
+            working: '#4ecca3',
+            typing: '#5dade2',
+            searching: '#f39c12',
+            reading: '#9b59b6',
+            running_command: '#e67e22',
+            waiting_permission: '#e74c3c',
+            idle: '#888888',
+            spawning: '#4ecca3',
+            despawning: '#e74c3c'
+        };
+        var ringColor = statusColors[char.agentStatus] || '#888888';
+
+        // Zombie visual
+        if (char.isZombie) {
+            ctx.save();
+            ctx.globalAlpha = 0.4;
+            ctx.fillStyle = '#666666';
+            ctx.fillRect(cx - 4, cy - 4, 8, 8);
+            ctx.restore();
+            return;
+        }
+
+        // 8x8 pixel icon body
+        ctx.fillStyle = ringColor;
+        ctx.fillRect(cx - 4, cy - 4, 8, 8);
+
+        // Status ring (2px border)
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 8, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Mini name (first 3 chars)
+        var shortName = char.name.substring(0, 3);
+        ctx.save();
+        ctx.font = '6px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'top';
+        ctx.fillStyle = '#cccccc';
+        ctx.fillText(shortName, cx, cy + 10);
+        ctx.restore();
     }
 
     // --- Furniture rendering ---

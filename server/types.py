@@ -30,6 +30,18 @@ class Agent:
     facing: str = "down"
     palette_id: int = 0
     parent_id: Optional[str] = None
+    owner: str = ""
+    is_zombie: bool = False
+
+
+@dataclass
+class PermissionRequest:
+    request_id: str
+    agent_id: str
+    tool_name: str
+    tool_input: str
+    timestamp: str
+    status: str  # pending / approved / rejected / expired / superseded
 
 
 @dataclass

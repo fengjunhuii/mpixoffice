@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>像素办公室</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -35,6 +36,25 @@
         }
         #connection-status.connected { background: #0a4d2e; color: #4ecca3; }
         #connection-status.disconnected { background: #4d0a0a; color: #e94560; }
+        #reconnect-banner {
+            display: none;
+            text-align: center;
+            padding: 6px 16px;
+            font-size: 13px;
+            font-family: 'Courier New', monospace;
+            z-index: 1000;
+            transition: background 0.3s, color 0.3s;
+        }
+        #reconnect-banner.reconnecting {
+            display: block;
+            background: #78350f;
+            color: #fbbf24;
+        }
+        #reconnect-banner.reconnected {
+            display: block;
+            background: #064e3b;
+            color: #34d399;
+        }
         #main {
             flex: 1;
             display: flex;
@@ -125,6 +145,8 @@
         .status-dot.despawning { background: #e74c3c; animation: pulse-dot 0.5s infinite; }
         @keyframes pulse-dot { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
         .agent-name { color: #4ecca3; }
+        .agent-owner { color: #888; font-size: 11px; margin-left: 2px; }
+        .zombie-label { color: #e74c3c; font-size: 10px; margin-left: 4px; opacity: 0.8; }
         .agent-status-text { color: #888; font-size: 11px; }
         .agent-msg-preview {
             color: #666;
@@ -346,12 +368,699 @@
         }
         .floor-color-swatch:hover { border-color: #aaa; }
         .floor-color-swatch.selected { border-color: #e94560; }
+        /* Permission bubble animations (US-009) */
+        @keyframes perm-pulse {
+            0%, 100% { opacity: 0.85; transform: translateX(-50%) scale(1); }
+            50% { opacity: 1; transform: translateX(-50%) scale(1.08); }
+        }
+        @keyframes perm-red-flash {
+            0%, 100% { opacity: 0.9; transform: translateX(-50%) scale(1); }
+            50% { opacity: 1; transform: translateX(-50%) scale(1.1); }
+        }
+        /* Agent operation bar (US-010) */
+        .agent-ops-bar {
+            display: flex;
+            gap: 4px;
+            margin-top: 6px;
+            padding-top: 4px;
+            border-top: 1px solid rgba(15, 52, 96, 0.5);
+        }
+        .agent-op-btn {
+            background: none;
+            border: none;
+            font-size: 11px;
+            padding: 2px 6px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+            border-radius: 3px;
+        }
+        .agent-op-btn:hover { opacity: 0.8; }
+        .agent-op-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+        .agent-op-btn.op-terminate { color: #e74c3c; }
+        .agent-op-btn.op-restart { color: #5dade2; }
+        .agent-op-btn.op-command { color: #f39c12; }
+        .agent-op-btn.op-pin { color: #888; }
+        /* Confirm dialog (US-010) */
+        #confirm-dialog {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(0,0,0,0.6);
+            display: none;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+        }
+        #confirm-dialog.show { display: flex; }
+        .confirm-box {
+            background: #16213e;
+            border: 1px solid #0f3460;
+            border-radius: 8px;
+            padding: 20px;
+            max-width: 360px;
+            width: 90%;
+        }
+        .confirm-text {
+            color: #e0e0e0;
+            font-size: 14px;
+            margin-bottom: 16px;
+            line-height: 1.5;
+        }
+        .confirm-btns { display: flex; gap: 8px; justify-content: flex-end; }
+        .confirm-btn {
+            padding: 6px 16px;
+            border: 1px solid #0f3460;
+            border-radius: 4px;
+            font-size: 12px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+            background: #1a1a2e;
+            color: #e0e0e0;
+        }
+        .confirm-btn:hover { background: #0f3460; }
+        .confirm-btn.danger { background: #7a1a1a; border-color: #b02a2a; }
+        .confirm-btn.danger:hover { background: #9a2a2a; }
+        .confirm-btn.primary { background: #1a4a7a; border-color: #2a6ab0; }
+        .confirm-btn.primary:hover { background: #2a6ab0; }
+        /* Command input (US-010) */
+        .command-input-wrap { display: none; margin-top: 6px; }
+        .command-input-wrap.show { display: block; }
+        .command-textarea {
+            width: 100%;
+            height: 60px;
+            background: #1a1a2e;
+            border: 1px solid #0f3460;
+            border-radius: 4px;
+            color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            padding: 6px;
+            resize: vertical;
+        }
+        .command-textarea:focus { outline: none; border-color: #4ecca3; }
+        .command-send-row { display: flex; justify-content: flex-end; margin-top: 4px; gap: 4px; }
+        .command-send-btn, .command-cancel-btn {
+            padding: 3px 10px;
+            border: 1px solid #0f3460;
+            border-radius: 3px;
+            font-size: 11px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+        }
+        .command-send-btn { background: #0f3460; color: #e0e0e0; }
+        .command-send-btn:hover { background: #1a4a7a; }
+        .command-cancel-btn { background: none; color: #888; border-color: transparent; }
+        .command-cancel-btn:hover { color: #e0e0e0; }
+        /* History tab buttons (US-014) */
+        .tab-btns { display: flex; gap: 2px; }
+        .tab-btn {
+            background: #0f3460;
+            border: 1px solid #1a4a7a;
+            color: #888;
+            font-size: 12px;
+            padding: 3px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-family: 'Courier New', monospace;
+        }
+        .tab-btn:hover { background: #1a4a7a; color: #e0e0e0; }
+        .tab-btn.active { background: #e94560; border-color: #ff6b81; color: #fff; }
+        /* History panel (US-014) */
+        #history-panel {
+            display: none;
+            flex: 1;
+            flex-direction: column;
+            background: #16213e;
+            overflow-y: auto;
+            overflow-x: hidden;
+        }
+        #history-panel.show { display: flex; }
+        .history-date-picker {
+            padding: 10px 12px;
+            border-bottom: 1px solid #0f3460;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        .history-date-picker label { color: #888; font-size: 12px; }
+        .history-date-input {
+            background: #1a1a2e;
+            border: 1px solid #0f3460;
+            color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            padding: 4px 8px;
+            border-radius: 4px;
+        }
+        .history-date-input:focus { outline: none; border-color: #4ecca3; }
+        #session-list {
+            max-height: 228px;
+            min-height: 60px;
+            overflow-y: auto;
+            padding: 8px;
+            flex-shrink: 0;
+        }
+        .session-item {
+            padding: 8px 10px;
+            margin-bottom: 4px;
+            background: #1a1a2e;
+            border-radius: 4px;
+            font-size: 12px;
+            cursor: pointer;
+            border-left: 3px solid transparent;
+        }
+        .session-item:hover { background: #0f3460; }
+        .session-item.selected { border-left-color: #f59e0b; background: #0f3460; }
+        .session-item.active { border-left-color: #e94560; background: #0f3460; }
+        .session-active-dot {
+            display: inline-block;
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background: #4ecca3;
+            margin-right: 6px;
+            vertical-align: middle;
+        }
+        .session-active-label { color: #4ecca3; font-size: 11px; }
+        .session-time { color: #888; font-size: 11px; }
+        .session-stats { color: #666; font-size: 11px; }
+        .session-empty { color: #666; font-size: 12px; text-align: center; padding: 40px 0; }
+        #timeline-container {
+            flex: 1;
+            min-height: 0;
+            border-top: 1px solid #0f3460;
+            overflow: hidden;
+        }
+        .timeline-empty { color: #666; font-size: 12px; text-align: center; padding: 20px 0; }
+        .timeline-loading { color: #888; font-size: 12px; text-align: center; padding: 20px 0; }
+        .timeline-notice {
+            background: #1a1a2e;
+            border: 1px solid #f97316;
+            color: #f97316;
+            font-size: 11px;
+            padding: 4px 8px;
+            margin: 4px 0;
+            border-radius: 3px;
+            font-family: 'Courier New', monospace;
+        }
+        .timeline-block:hover { outline: 1px solid #fff; }
+        /* Chart panel (US-017) */
+        #chart-container {
+            flex: 1;
+            min-height: 0;
+            border-top: 1px solid #0f3460;
+            overflow: hidden;
+        }
+        .chart-empty { color: #666; font-size: 12px; text-align: center; padding: 20px 0; }
+        .chart-loading { color: #888; font-size: 12px; text-align: center; padding: 20px 0; }
+        /* Export bar (US-024) */
+        #export-bar {
+            display: flex;
+            gap: 8px;
+            padding: 8px 12px;
+            border-top: 1px solid #0f3460;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+        .export-btn {
+            padding: 5px 14px;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+            border-radius: 4px;
+            cursor: pointer;
+            border: 1px solid #0f3460;
+            background: #1a1a2e;
+            color: #e0e0e0;
+            transition: background 0.15s;
+        }
+        .export-btn:hover:not(:disabled) { background: #0f3460; }
+        .export-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+        .chart-filter-wrap {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            border-bottom: 1px solid #0f3460;
+        }
+        .chart-filter-label { color: #888; font-size: 12px; }
+        .chart-agent-select {
+            background: #1a1a2e;
+            border: 1px solid #0f3460;
+            color: #e0e0e0;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            padding: 3px 8px;
+            border-radius: 4px;
+        }
+        .chart-agent-select:focus { outline: none; border-color: #4ecca3; }
+        .chart-canvas-wrap { padding: 8px 12px; height: 200px; }
+        .chart-table-wrap { padding: 0 12px 12px; overflow-x: auto; }
+        .chart-stats-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 11px;
+        }
+        .chart-stats-table th {
+            text-align: left;
+            color: #888;
+            padding: 4px 8px;
+            border-bottom: 1px solid #0f3460;
+            font-weight: normal;
+        }
+        .chart-stats-table td {
+            padding: 3px 8px;
+            border-bottom: 1px solid rgba(15, 52, 96, 0.3);
+            color: #e0e0e0;
+        }
+        /* Performance panel (US-023) */
+        #perf-container {
+            border-top: 1px solid #0f3460;
+            overflow-y: auto;
+            flex: 1;
+            min-height: 60px;
+        }
+        .perf-empty { color: #666; font-size: 12px; text-align: center; padding: 20px 0; }
+        .perf-loading { color: #888; font-size: 12px; text-align: center; padding: 20px 0; }
+        .perf-header {
+            font-size: 11px;
+            color: #e94560;
+            text-transform: uppercase;
+            padding: 8px 12px 4px;
+            border-bottom: 1px solid #0f3460;
+        }
+        .perf-metrics-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 4px;
+            padding: 8px 12px;
+        }
+        .perf-metric-card {
+            background: #1a1a2e;
+            border-radius: 4px;
+            padding: 6px 8px;
+            display: flex;
+            flex-direction: column;
+            gap: 2px;
+        }
+        .perf-metric-icon { font-size: 12px; }
+        .perf-metric-value {
+            color: #e0e0e0;
+            font-size: 13px;
+            font-weight: bold;
+            font-family: 'Courier New', monospace;
+        }
+        .perf-metric-label { color: #888; font-size: 10px; }
+        /* Replay mode (US-018) */
+        .replay-label {
+            position: absolute;
+            top: 8px;
+            left: 12px;
+            background: rgba(10, 15, 30, 0.85);
+            color: #f59e0b;
+            font-size: 12px;
+            padding: 5px 12px;
+            border-radius: 4px;
+            z-index: 11;
+            pointer-events: none;
+            font-family: 'Courier New', monospace;
+            border: 1px solid rgba(245,158,11,0.3);
+        }
+        .replay-control-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 14px;
+            background: rgba(10, 15, 30, 0.92);
+            border-top: 1px solid rgba(245,158,11,0.3);
+            z-index: 11;
+            flex-wrap: nowrap;
+            backdrop-filter: blur(6px);
+        }
+        .replay-btn {
+            background: #0f3460;
+            border: 1px solid #1a4a7a;
+            color: #e0e0e0;
+            font-size: 14px;
+            min-width: 30px;
+            height: 28px;
+            border-radius: 4px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0 6px;
+            font-family: 'Courier New', monospace;
+            flex-shrink: 0;
+        }
+        .replay-btn:hover { background: #1a4a7a; }
+        .replay-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+        .replay-play-btn { font-size: 16px; min-width: 36px; }
+        .replay-exit-btn {
+            color: #e74c3c;
+            font-size: 12px;
+            margin-left: auto;
+            white-space: nowrap;
+        }
+        .replay-exit-btn:hover { background: #7a1a1a; border-color: #b02a2a; }
+        .replay-slider {
+            flex: 1;
+            min-width: 120px;
+            height: 6px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: rgba(15,52,96,0.8);
+            border-radius: 3px;
+            outline: none;
+            cursor: pointer;
+        }
+        .replay-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 14px;
+            height: 14px;
+            background: #f59e0b;
+            border-radius: 50%;
+            cursor: pointer;
+        }
+        .replay-slider::-moz-range-thumb {
+            width: 14px;
+            height: 14px;
+            background: #f59e0b;
+            border-radius: 50%;
+            cursor: pointer;
+            border: none;
+        }
+        .replay-time-label {
+            color: #f59e0b;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+            min-width: 60px;
+            text-align: center;
+            flex-shrink: 0;
+        }
+        .replay-end-label {
+            color: #e74c3c;
+            font-size: 11px;
+            font-family: 'Courier New', monospace;
+            white-space: nowrap;
+            flex-shrink: 0;
+        }
+        .replay-speed-select {
+            background: #1a1a2e;
+            border: 1px solid #0f3460;
+            color: #f59e0b;
+            font-family: 'Courier New', monospace;
+            font-size: 11px;
+            padding: 2px 4px;
+            border-radius: 3px;
+            flex-shrink: 0;
+        }
+        .replay-speed-select:focus { outline: none; border-color: #f59e0b; }
+        .replay-no-data {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: #888;
+            font-size: 16px;
+            z-index: 11;
+            pointer-events: none;
+            font-family: 'Courier New', monospace;
+        }
+        .replay-start-btn {
+            display: block;
+            width: calc(100% - 16px);
+            margin: 8px;
+            padding: 8px;
+            background: #0f3460;
+            border: 1px solid #f59e0b;
+            color: #f59e0b;
+            font-family: 'Courier New', monospace;
+            font-size: 13px;
+            border-radius: 4px;
+            cursor: pointer;
+            text-align: center;
+            flex-shrink: 0;
+        }
+        .replay-start-btn:hover { background: #1a4a7a; }
+        .replay-start-btn:disabled { opacity: 0.35; cursor: not-allowed; color: #888; border-color: #888; }
+        /* Event detail panel (US-021) */
+        .replay-detail-panel {
+            display: flex;
+            flex-direction: column;
+            flex: 1;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .replay-detail-header {
+            padding: 8px 10px;
+            border-bottom: 1px solid #0f3460;
+            font-size: 11px;
+            color: #f59e0b;
+            text-transform: uppercase;
+            flex-shrink: 0;
+        }
+        .replay-detail-section {
+            padding: 8px 10px;
+            border-bottom: 1px solid #0f3460;
+            flex-shrink: 0;
+        }
+        .replay-detail-row {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 4px;
+        }
+        .replay-detail-label {
+            color: #888;
+            font-size: 10px;
+        }
+        .replay-detail-value {
+            color: #e0e0e0;
+            font-size: 11px;
+            flex: 1;
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+        .replay-detail-input-label {
+            color: #888;
+            font-size: 10px;
+            margin-bottom: 2px;
+            margin-top: 4px;
+        }
+        .replay-detail-input {
+            color: #e0e0e0;
+            font-size: 11px;
+            max-height: 200px;
+            overflow-y: auto;
+            word-break: break-all;
+            font-family: 'Courier New', monospace;
+            background: #1a1a2e;
+            padding: 6px 8px;
+            border-radius: 3px;
+            white-space: pre-wrap;
+            margin-bottom: 6px;
+            line-height: 1.5;
+        }
+        .replay-evt-list {
+            flex: 1;
+            overflow-y: auto;
+            padding: 2px 0;
+        }
+        .replay-evt-row {
+            padding: 4px 8px;
+            font-size: 11px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+            border-bottom: 1px solid rgba(15,52,96,0.2);
+            line-height: 1.4;
+        }
+        .replay-evt-row:hover { background: rgba(59,130,246,0.1); }
+        .replay-evt-row.current { background: rgba(59,130,246,0.2); }
+        .replay-evt-time { color: #888; font-size: 10px; min-width: 56px; font-family: 'Courier New', monospace; }
+        .replay-evt-icon { font-size: 10px; }
+        .replay-evt-summary { color: #ccc; overflow: hidden; text-overflow: ellipsis; flex: 1; font-size: 11px; line-height: 1.4; }
+
+        /* US-029: Chat bar */
+        .chat-bar {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            z-index: 12;
+            display: flex;
+            flex-direction: column;
+            pointer-events: none;
+        }
+        .chat-bar.chat-bar-expanded {
+            pointer-events: auto;
+        }
+        .chat-bar.chat-bar-collapsed {
+            pointer-events: none;
+        }
+        .chat-toggle-btn {
+            align-self: flex-end;
+            pointer-events: auto;
+            background: rgba(22, 33, 62, 0.9);
+            border: 1px solid #0f3460;
+            border-bottom: none;
+            border-radius: 6px 6px 0 0;
+            color: #e0e0e0;
+            font-size: 12px;
+            padding: 4px 12px;
+            cursor: pointer;
+            margin-right: 12px;
+        }
+        .chat-toggle-btn:hover {
+            background: rgba(15, 52, 96, 0.95);
+            border-color: #1a4a7a;
+        }
+        .chat-panel {
+            display: none;
+            background: rgba(22, 33, 62, 0.95);
+            border-top: 1px solid #0f3460;
+            max-height: 200px;
+            flex-direction: column;
+        }
+        .chat-bar-expanded .chat-panel {
+            display: flex;
+        }
+        .chat-messages {
+            flex: 1;
+            overflow-y: auto;
+            padding: 6px 10px;
+            max-height: 150px;
+            min-height: 60px;
+        }
+        .chat-empty {
+            color: #666;
+            font-size: 11px;
+            text-align: center;
+            padding: 12px 0;
+        }
+        .chat-bubble {
+            margin-bottom: 4px;
+            padding: 3px 8px;
+            border-radius: 6px;
+            background: rgba(15, 52, 96, 0.6);
+            max-width: 80%;
+        }
+        .chat-bubble-header {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 1px;
+        }
+        .chat-bubble-name {
+            color: #60a5fa;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        .chat-bubble-time {
+            color: #666;
+            font-size: 9px;
+        }
+        .chat-bubble-text {
+            color: #e0e0e0;
+            font-size: 12px;
+            word-break: break-all;
+        }
+        .chat-input-row {
+            display: flex;
+            gap: 6px;
+            padding: 6px 10px;
+            border-top: 1px solid #0f3460;
+        }
+        .chat-input {
+            flex: 1;
+            background: #0a0a23;
+            border: 1px solid #0f3460;
+            border-radius: 4px;
+            color: #e0e0e0;
+            font-size: 12px;
+            padding: 4px 8px;
+            outline: none;
+        }
+        .chat-input:focus {
+            border-color: #1a4a7a;
+        }
+        .chat-send-btn {
+            background: #0f3460;
+            border: 1px solid #1a4a7a;
+            color: #e0e0e0;
+            font-size: 12px;
+            padding: 4px 12px;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .chat-send-btn:hover {
+            background: #1a4a7a;
+        }
+        /* US-030: Empty state overlay */
+        #empty-state-overlay {
+            position: absolute;
+            top: 0; left: 0; right: 0; bottom: 0;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            z-index: 10;
+            pointer-events: none;
+            transition: opacity 0.5s ease;
+        }
+        #empty-state-overlay.hidden {
+            display: none;
+        }
+        .empty-state-text {
+            background: rgba(26, 26, 46, 0.75);
+            color: #a0a0c0;
+            font-size: 15px;
+            text-align: center;
+            padding: 20px 32px;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.08);
+            max-width: 420px;
+            line-height: 1.7;
+        }
+        .empty-state-text .empty-icon {
+            font-size: 36px;
+            display: block;
+            margin-bottom: 10px;
+        }
+        /* US-030: Agent panel empty placeholder */
+        #agent-empty-placeholder {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 40px 16px;
+            opacity: 0.5;
+            text-align: center;
+            color: #7a7a9e;
+        }
+        #agent-empty-placeholder .empty-agent-icon {
+            font-size: 32px;
+            margin-bottom: 10px;
+            opacity: 0.6;
+        }
+        #agent-empty-placeholder .empty-agent-text {
+            font-size: 13px;
+        }
     </style>
 </head>
 <body>
     <div id="toolbar">
         <div style="display:flex;align-items:center;gap:12px;">
             <h1>像素办公室</h1>
+            <div class="tab-btns">
+                <button class="tab-btn active" id="tab-live">实时</button>
+                <button class="tab-btn" id="tab-history">历史</button>
+            </div>
             <button id="mode-toggle-btn" title="切换编辑模式 (E)">
                 <span class="edit-tool-icon">✏</span>
                 <span id="mode-label">编辑</span>
@@ -365,9 +1074,17 @@
             </div>
             <span id="fps-counter">-- 帧/秒</span>
             <span id="connection-status" class="disconnected">连接中...</span>
+            <button id="degradation-btn" title="性能状态" style="display:none;background:#78350f;border:1px solid #b08a2a;color:#fbbf24;font-size:12px;width:26px;height:26px;border-radius:4px;cursor:pointer;position:relative;">&#9881;<span id="degradation-level-badge" style="font-size:9px;position:absolute;top:1px;right:1px;"></span></button>
             <button id="sound-toggle-btn" title="切换声音" style="background:#0f3460;border:1px solid #1a4a7a;color:#888;font-size:12px;width:26px;height:26px;border-radius:4px;cursor:pointer;">&#x1F507;</button>
         </div>
     </div>
+    <div id="degradation-panel" style="display:none;position:fixed;top:44px;right:12px;z-index:2000;background:#16213e;border:1px solid #0f3460;border-radius:6px;padding:10px 14px;font-size:12px;color:#e0e0e0;min-width:180px;">
+        <div style="margin-bottom:6px;color:#e94560;font-size:11px;text-transform:uppercase;">性能状态</div>
+        <div id="deg-agent-count" style="margin-bottom:3px;"></div>
+        <div id="deg-event-rate" style="margin-bottom:3px;"></div>
+        <div id="deg-level" style="margin-bottom:3px;color:#fbbf24;"></div>
+    </div>
+    <div id="reconnect-banner">⚠ 连接断开，正在重连...</div>
     <div id="main">
         <div id="edit-toolbar">
             <div class="panel-header">
@@ -405,6 +1122,27 @@
         </div>
         <div id="canvas-wrap">
             <canvas id="office-canvas"></canvas>
+            <div id="empty-state-overlay">
+                <div class="empty-state-text">
+                    <span class="empty-icon">&#x1F44B;</span>
+                    等待 Agent 连接...<br>在终端中启动 Claude Code Agent 即可在此看到它们
+                </div>
+            </div>
+        </div>
+        <div id="history-panel">
+            <div class="history-date-picker">
+                <label>日期:</label>
+                <input type="date" id="history-date" class="history-date-input">
+            </div>
+            <div id="session-list"></div>
+            <button id="replay-start-btn" class="replay-start-btn" disabled>\u25B6 回放此会话</button>
+            <div id="perf-container"></div>
+            <div id="timeline-container"></div>
+            <div id="chart-container"></div>
+            <div id="export-bar">
+                <button id="export-csv-btn" class="export-btn" disabled title="无数据可导出">导出 CSV</button>
+                <button id="export-json-btn" class="export-btn" disabled title="无数据可导出">导出 JSON</button>
+            </div>
         </div>
         <div id="agent-panel">
             <div class="panel-header">
@@ -413,6 +1151,10 @@
             </div>
             <div id="agent-list-wrap">
                 <div id="agent-list"></div>
+                <div id="agent-empty-placeholder">
+                    <div class="empty-agent-icon">&#x1F6AA;</div>
+                    <div class="empty-agent-text">暂无 Agent 运行</div>
+                </div>
             </div>
             <div id="session-log">
                 <div class="session-log-header">
@@ -424,6 +1166,37 @@
         </div>
     </div>
     <div id="toast-container"></div>
+    <div id="confirm-dialog">
+        <div class="confirm-box">
+            <div id="confirm-text" class="confirm-text"></div>
+            <div class="confirm-btns">
+                <button id="confirm-cancel-btn" class="confirm-btn">取消</button>
+                <button id="confirm-action-btn" class="confirm-btn danger">确定</button>
+            </div>
+        </div>
+    </div>
+    <!-- US-033: Layout conflict dialog -->
+    <div id="layout-conflict-dialog" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;z-index:10001;">
+        <div class="confirm-box" style="max-width:400px;">
+            <div id="conflict-text" class="confirm-text"></div>
+            <div class="confirm-btns" style="flex-wrap:wrap;gap:8px;">
+                <button id="conflict-view-btn" class="confirm-btn">查看最新</button>
+                <button id="conflict-override-btn" class="confirm-btn danger">覆盖</button>
+                <button id="conflict-abandon-btn" class="confirm-btn">放弃</button>
+            </div>
+        </div>
+    </div>
+    <!-- US-033: Unsaved layout dialog -->
+    <div id="unsaved-dialog" style="display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.6);align-items:center;justify-content:center;z-index:10002;">
+        <div class="confirm-box" style="max-width:400px;">
+            <div class="confirm-text">布局未保存。是否保存？</div>
+            <div class="confirm-btns" style="flex-wrap:wrap;gap:8px;">
+                <button id="unsaved-save-btn" class="confirm-btn danger">保存</button>
+                <button id="unsaved-abandon-btn" class="confirm-btn">放弃</button>
+                <button id="unsaved-continue-btn" class="confirm-btn">继续编辑</button>
+            </div>
+        </div>
+    </div>
     <script src="js/renderer.js"></script>
     <script src="js/camera.js"></script>
     <script src="js/websocket.js"></script>
@@ -434,6 +1207,15 @@
     <script src="js/spawn-effect.js"></script>
     <script src="js/sound.js"></script>
     <script src="js/character.js"></script>
+    <script src="js/identity.js"></script>
+    <script src="js/chat.js"></script>
+    <script src="js/permission-bubble.js"></script>
+    <script src="js/notification.js"></script>
+    <script src="js/perf-panel.js"></script>
+    <script src="js/timeline.js"></script>
+    <script src="js/chart-panel.js"></script>
+    <script src="js/replay.js?v=4"></script>
+    <script src="js/degradation.js"></script>
     <script>
         const statusEl = document.getElementById('connection-status');
         const agentListEl = document.getElementById('agent-list');
@@ -451,12 +1233,37 @@
         const editToolBtns = document.querySelectorAll('.edit-tool-btn');
         const furnitureCatalogItems = document.querySelectorAll('.furniture-catalog-item');
 
+        // US-030: Empty state elements
+        var emptyOverlay = document.getElementById('empty-state-overlay');
+        var agentEmptyPlaceholder = document.getElementById('agent-empty-placeholder');
+
+        function updateEmptyState() {
+            var hasAgents = agentListEl.children.length > 0;
+            if (hasAgents) {
+                emptyOverlay.classList.add('hidden');
+                agentEmptyPlaceholder.style.display = 'none';
+            } else {
+                emptyOverlay.classList.remove('hidden');
+                agentEmptyPlaceholder.style.display = '';
+            }
+        }
+        updateEmptyState();
+
         // US-025: Sound toggle
         const soundBtn = document.getElementById('sound-toggle-btn');
         soundBtn.addEventListener('click', function() {
             var on = SoundManager.toggle();
             soundBtn.textContent = on ? '\u{1F50A}' : '\u{1F507}';
             soundBtn.style.color = on ? '#4ecca3' : '#888';
+        });
+
+        // US-034: Degradation info panel toggle
+        var degBtn = document.getElementById('degradation-btn');
+        var degPanel = document.getElementById('degradation-panel');
+        degBtn.addEventListener('click', function() {
+            var visible = degPanel.style.display !== 'none';
+            degPanel.style.display = visible ? 'none' : 'block';
+            if (!visible) updateDegradationUI();
         });
 
         // --- Edit mode state ---
@@ -563,6 +1370,7 @@
             undoStack.push(cloneLayout());
             if (undoStack.length > MAX_HISTORY) undoStack.shift();
             redoStack = [];
+            layoutDirty = true;
         }
 
         function restoreSnapshot(snap) {
@@ -888,6 +1696,9 @@
 
         // --- Layout Import/Export (US-019) ---
         var LAYOUT_VERSION = 1;
+        // US-033: layout version tracking for conflict detection
+        var serverLayoutVersion = 1;
+        var layoutDirty = false;
 
         function exportLayout() {
             if (!renderer.layout) return;
@@ -951,8 +1762,7 @@
                 furniture: renderer.layout.furniture || [],
                 seats: renderer.layout.seats || []
             };
-            wsClient.send({ type: 'saveLayout', layout: data });
-            showToast('布局已保存到服务器', 'info');
+            wsClient.send({ type: 'saveLayout', layout: data, version: serverLayoutVersion });
         }
 
         document.getElementById('btn-export-layout').addEventListener('click', exportLayout);
@@ -1076,6 +1886,45 @@
             }
         }
 
+        // US-034: Degradation UI
+        var _preDegPanelCollapsed = false;
+        function updateDegradationUI() {
+            var btn = document.getElementById('degradation-btn');
+            var badge = document.getElementById('degradation-level-badge');
+            var panel = document.getElementById('degradation-panel');
+
+            if (DegradationManager.isActive()) {
+                btn.style.display = '';
+                badge.textContent = DegradationManager.getLevelLabel();
+            } else {
+                btn.style.display = 'none';
+                panel.style.display = 'none';
+            }
+
+            // US-034: L2 — collapse right panel to list view in icon mode
+            if (DegradationManager.isIconMode()) {
+                if (!agentPanel.classList.contains('collapsed')) {
+                    _preDegPanelCollapsed = false;
+                    agentPanel.classList.add('collapsed');
+                    collapseBtn.textContent = '▶';
+                    resizeCanvas();
+                }
+            } else if (!_preDegPanelCollapsed && agentPanel.classList.contains('collapsed')) {
+                // Restore if it wasn't user-collapsed
+                agentPanel.classList.remove('collapsed');
+                collapseBtn.textContent = '◀';
+                resizeCanvas();
+            }
+
+            // Update panel content if visible
+            if (panel.style.display !== 'none') {
+                var st = DegradationManager.getState();
+                document.getElementById('deg-agent-count').textContent = 'Agent 数量: ' + st.agentCount;
+                document.getElementById('deg-event-rate').textContent = '事件率: ' + st.eventRate + '/s';
+                document.getElementById('deg-level').textContent = '降级等级: ' + DegradationManager.getLevelLabel();
+            }
+        }
+
         // --- US-012: Agent → Character management ---
         var agentChars = {};      // agentId → Character
         var seatOccupancy = {};   // seatIndex → agentId
@@ -1184,24 +2033,54 @@
         let lastFrameTime = 0;
         var wanderTimer = 0;
         var WANDER_INTERVAL = 4000; // 4 seconds between idle wander moves
+        var degLastFrame = 0; // US-034: frame throttle tracking
 
         function renderLoop(now) {
+            // US-034: FPS throttle for degradation
+            var targetFps = DegradationManager.getTargetFps();
+            var minFrameMs = 1000 / targetFps;
+            if (now - lastFrameTime < minFrameMs) {
+                requestAnimationFrame(renderLoop);
+                return;
+            }
+
             const dt = lastFrameTime ? (now - lastFrameTime) : 16;
             lastFrameTime = now;
 
-            // Update characters animation and movement
-            for (const char of renderer.characters) {
-                char.update(dt);
+            // US-034: Update degradation state
+            var agentCount = Object.keys(agentChars).length;
+            var levelChanged = DegradationManager.update(agentCount, now);
+            if (levelChanged) {
+                updateDegradationUI();
             }
 
-            // Update spawn/despawn effects
-            SpawnEffects.update(dt);
+            // Flush any merged events
+            var flushed = DegradationManager.flushMerged(now);
+            for (var fi = 0; fi < flushed.length; fi++) {
+                handleMessage(flushed[fi]);
+            }
 
-            // US-012: Idle wander — move idle agents to random tiles
-            wanderTimer += dt;
-            if (wanderTimer >= WANDER_INTERVAL) {
-                wanderTimer -= WANDER_INTERVAL;
-                wanderIdleAgents();
+            if (ReplayManager.isReplaying()) {
+                // US-019: During replay, only update fade effects
+                ReplayManager.updateFade();
+            } else {
+                // Update characters animation and movement
+                for (const char of renderer.characters) {
+                    char.update(dt);
+                }
+
+                // Update spawn/despawn effects
+                SpawnEffects.update(dt);
+
+                // US-012: Idle wander — move idle agents to random tiles
+                // US-034: Skip wander in degraded mode
+                if (!DegradationManager.shouldSkipIdleAnimation()) {
+                    wanderTimer += dt;
+                    if (wanderTimer >= WANDER_INTERVAL) {
+                        wanderTimer -= WANDER_INTERVAL;
+                        wanderIdleAgents();
+                    }
+                }
             }
 
             renderer.render();
@@ -1216,7 +2095,7 @@
 
             for (var id in agentChars) {
                 var ch = agentChars[id];
-                if (ch.agentStatus !== 'idle' || ch.moving) continue;
+                if (ch.agentStatus !== 'idle' || ch.moving || ch.isZombie) continue;
 
                 var attempts = 0;
                 while (attempts < 50) {
@@ -1262,7 +2141,344 @@
         const wsProtocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
         const wsUrl = wsProtocol + '//' + location.host + '/ws';
 
+        // --- US-014: History tab switching ---
+        var tabLiveBtn = document.getElementById('tab-live');
+        var tabHistoryBtn = document.getElementById('tab-history');
+        var canvasWrap = document.getElementById('canvas-wrap');
+        var historyPanel = document.getElementById('history-panel');
+        var historyDateInput = document.getElementById('history-date');
+        var sessionListEl = document.getElementById('session-list');
+        var selectedSessionId = null;
+        var selectedSessionActive = false;
+        var cachedSessions = [];
+        var exportCsvBtn = document.getElementById('export-csv-btn');
+        var exportJsonBtn = document.getElementById('export-json-btn');
+
+        // Set default date to today
+        var today = new Date();
+        historyDateInput.value = today.getFullYear() + '-' +
+            String(today.getMonth() + 1).padStart(2, '0') + '-' +
+            String(today.getDate()).padStart(2, '0');
+
+        function restoreHistoryLayout() {
+            document.querySelector('.history-date-picker').style.display = '';
+            document.getElementById('session-list').style.display = '';
+            replayStartBtn.style.display = '';
+            document.getElementById('export-bar').style.display = '';
+        }
+
+        function switchToLive() {
+            tabLiveBtn.classList.add('active');
+            tabHistoryBtn.classList.remove('active');
+            restoreHistoryLayout();
+            canvasWrap.style.display = '';
+            historyPanel.classList.remove('show');
+            editToolbar.style.display = '';
+            TimelineManager.clear();
+            ChartPanelManager.clear();
+            PerfPanelManager.clear();
+            // Clear export state
+            selectedSessionId = null;
+            selectedSessionActive = false;
+            exportCsvBtn.disabled = true;
+            exportJsonBtn.disabled = true;
+            // Exit replay if active
+            if (ReplayManager.isReplaying()) {
+                ReplayManager.exitReplay();
+            }
+        }
+
+        function switchToHistory() {
+            tabHistoryBtn.classList.add('active');
+            tabLiveBtn.classList.remove('active');
+            restoreHistoryLayout();
+            canvasWrap.style.display = 'none';
+            historyPanel.classList.add('show');
+            editToolbar.style.display = 'none';
+            // Exit replay if active
+            if (ReplayManager.isReplaying()) {
+                ReplayManager.exitReplay();
+            }
+            loadSessions();
+        }
+
+        tabLiveBtn.addEventListener('click', function() {
+            if (layoutDirty && !tabLiveBtn.classList.contains('active')) {
+                showUnsavedDialog(switchToLive);
+            } else {
+                switchToLive();
+            }
+        });
+        tabHistoryBtn.addEventListener('click', function() {
+            if (layoutDirty && !tabHistoryBtn.classList.contains('active')) {
+                showUnsavedDialog(switchToHistory);
+            } else {
+                switchToHistory();
+            }
+        });
+
+        historyDateInput.addEventListener('change', function() {
+            ChartPanelManager.clear();
+            PerfPanelManager.clear();
+            loadSessions();
+        });
+
+        async function loadSessions() {
+            var date = historyDateInput.value;
+            if (!date) return;
+            TimelineManager.clear();
+            ChartPanelManager.clear();
+            PerfPanelManager.clear();
+            replayStartBtn.disabled = true;
+            selectedSessionId = null;
+            selectedSessionActive = false;
+            cachedSessions = [];
+            exportCsvBtn.disabled = true;
+            exportJsonBtn.disabled = true;
+            exportCsvBtn.title = '无数据可导出';
+            exportJsonBtn.title = '无数据可导出';
+            try {
+                var resp = await fetch('/api/sessions?date=' + encodeURIComponent(date));
+                if (!resp.ok) {
+                    sessionListEl.innerHTML = '<div class="session-empty">加载失败 (HTTP ' + resp.status + ')</div>';
+                    return;
+                }
+                var sessions = await resp.json();
+                cachedSessions = sessions;
+                renderSessionList(sessions);
+            } catch (e) {
+                console.error('[History] loadSessions error:', e);
+                sessionListEl.innerHTML = '<div class="session-empty">加载失败 (' + (e.message || '网络错误') + ')</div>';
+            }
+        }
+
+        function renderSessionList(sessions) {
+            if (!sessions || sessions.length === 0) {
+                sessionListEl.innerHTML = '<div class="session-empty">该日期暂无活动记录</div>';
+                return;
+            }
+            var html = '';
+            for (var i = 0; i < sessions.length; i++) {
+                var s = sessions[i];
+                var isActive = !s.end_time;
+                var startShort = s.start_time ? s.start_time.substring(0, 16).replace('T', ' ') : '-';
+                var agentCount = s.agent_count || 0;
+                var totalEvents = s.total_events || 0;
+                var activeClass = isActive ? ' active' : '';
+                var selClass = (selectedSessionId === s.session_id) ? ' selected' : '';
+                html += '<div class="session-item' + activeClass + selClass + '" data-session-id="' + escapeHTML(s.session_id) + '">';
+                if (isActive) {
+                    html += '<span class="session-active-dot"></span>';
+                    html += '<span class="session-active-label">● 进行中</span> ';
+                }
+                html += '<span class="session-time">' + startShort + '</span>';
+                html += '<br><span class="session-stats">' + agentCount + ' 个 Agent, ' + totalEvents + ' 个事件</span>';
+                html += '</div>';
+            }
+            sessionListEl.innerHTML = html;
+            // Attach click handlers
+            var items = sessionListEl.querySelectorAll('.session-item');
+            items.forEach(function(item) {
+                item.addEventListener('click', function() {
+                    selectedSessionId = item.getAttribute('data-session-id');
+                    // Find session data for active check
+                    var sess = null;
+                    for (var j = 0; j < cachedSessions.length; j++) {
+                        if (cachedSessions[j].session_id === selectedSessionId) { sess = cachedSessions[j]; break; }
+                    }
+                    selectedSessionActive = sess ? !sess.end_time : false;
+                    items.forEach(function(it) { it.classList.remove('selected'); });
+                    item.classList.add('selected');
+                    var hasEvents = sess ? (sess.total_events > 0) : false;
+                    replayStartBtn.disabled = !hasEvents;
+                    replayStartBtn.title = hasEvents ? '' : '此会话无事件数据';
+                    exportCsvBtn.disabled = false;
+                    exportJsonBtn.disabled = false;
+                    exportCsvBtn.title = '';
+                    exportJsonBtn.title = '';
+                    PerfPanelManager.loadSession(selectedSessionId);
+                    TimelineManager.loadSession(selectedSessionId);
+                    ChartPanelManager.loadSession(selectedSessionId);
+                });
+            });
+        }
+
+        // --- US-024: Report Export ---
+        function getExportDateStr() {
+            var d = new Date();
+            return d.getFullYear() + '-' +
+                String(d.getMonth() + 1).padStart(2, '0') + '-' +
+                String(d.getDate()).padStart(2, '0');
+        }
+
+        function escapeCSV(val) {
+            var s = String(val == null ? '' : val);
+            if (s.indexOf(',') >= 0 || s.indexOf('"') >= 0 || s.indexOf('\n') >= 0) {
+                return '"' + s.replace(/"/g, '""') + '"';
+            }
+            return s;
+        }
+
+        function triggerDownload(content, filename, mimeType) {
+            var bom = (mimeType.indexOf('csv') >= 0) ? '\uFEFF' : '';
+            var blob = new Blob([bom + content], { type: mimeType });
+            var url = URL.createObjectURL(blob);
+            var a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        function showExportActiveDialog(callback) {
+            var now = new Date();
+            var timeStr = String(now.getHours()).padStart(2, '0') + ':' +
+                String(now.getMinutes()).padStart(2, '0') + ':' +
+                String(now.getSeconds()).padStart(2, '0');
+            showConfirmDialog(
+                '当前会话仍在进行，导出数据截至 ' + timeStr,
+                '继续导出', 'primary',
+                callback
+            );
+        }
+
+        async function fetchExportData() {
+            var statsResp = await fetch('/api/stats?session_id=' + encodeURIComponent(selectedSessionId));
+            if (!statsResp.ok) return null;
+            var stats = await statsResp.json();
+
+            var eventsResp = await fetch('/api/events?session_id=' + encodeURIComponent(selectedSessionId));
+            if (!eventsResp.ok) return null;
+            var events = await eventsResp.json();
+
+            var sessionDetail = null;
+            for (var i = 0; i < cachedSessions.length; i++) {
+                if (cachedSessions[i].session_id === selectedSessionId) {
+                    sessionDetail = cachedSessions[i];
+                    break;
+                }
+            }
+
+            return { stats: stats, events: events, session: sessionDetail };
+        }
+
+        function doExportCsv(data) {
+            var lines = [];
+            // Tool usage table
+            lines.push('Tool Usage');
+            lines.push('Tool,Count,Total Duration (ms),Avg Duration (ms)');
+            var toolUsage = data.stats.tool_usage || [];
+            for (var i = 0; i < toolUsage.length; i++) {
+                var tu = toolUsage[i];
+                lines.push(escapeCSV(tu.tool_name || '') + ',' +
+                    (tu.count || 0) + ',' +
+                    (tu.total_duration_ms || 0) + ',' +
+                    (tu.avg_duration_ms || 0));
+            }
+            lines.push('');
+            // Event list
+            lines.push('Events');
+            lines.push('Timestamp,Agent ID,Event Type,Tool Name,Text');
+            var events = data.events || [];
+            for (var j = 0; j < events.length; j++) {
+                var e = events[j];
+                lines.push(escapeCSV(e.timestamp || '') + ',' +
+                    escapeCSV(e.agent_id || '') + ',' +
+                    escapeCSV(e.event_type || '') + ',' +
+                    escapeCSV(e.tool_name || '') + ',' +
+                    escapeCSV((e.text || '').substring(0, 200)));
+            }
+            var dateStr = getExportDateStr();
+            var sid = selectedSessionId ? selectedSessionId.substring(0, 12) : 'unknown';
+            triggerDownload(lines.join('\n'), 'pixoffice-' + sid + '-' + dateStr + '.csv', 'text/csv;charset=utf-8');
+            showToast('CSV 已导出', 'info');
+        }
+
+        function doExportJson(data) {
+            var sessionEndTime = null;
+            if (data.session && data.session.end_time) {
+                sessionEndTime = data.session.end_time;
+            }
+            var exportData = {
+                sessionId: selectedSessionId,
+                sessionStartTime: data.session ? data.session.start_time : null,
+                sessionEndTime: sessionEndTime,
+                timeline: data.stats || {},
+                stats: {
+                    tool_usage: data.stats.tool_usage || [],
+                    total_events: data.stats.total_events || 0,
+                    session_duration_ms: data.stats.session_duration_ms || 0,
+                    performance: data.stats.performance || {}
+                },
+                events: data.events || []
+            };
+            var dateStr = getExportDateStr();
+            var sid = selectedSessionId ? selectedSessionId.substring(0, 12) : 'unknown';
+            triggerDownload(
+                JSON.stringify(exportData, null, 2),
+                'pixoffice-' + sid + '-' + dateStr + '.json',
+                'application/json;charset=utf-8'
+            );
+            showToast('JSON 已导出', 'info');
+        }
+
+        async function handleExportCsv() {
+            if (!selectedSessionId) return;
+            if (selectedSessionActive) {
+                showExportActiveDialog(async function() {
+                    var data = await fetchExportData();
+                    if (data) doExportCsv(data);
+                    else showToast('导出失败：无法获取数据', 'error');
+                });
+            } else {
+                var data = await fetchExportData();
+                if (data) doExportCsv(data);
+                else showToast('导出失败：无法获取数据', 'error');
+            }
+        }
+
+        async function handleExportJson() {
+            if (!selectedSessionId) return;
+            if (selectedSessionActive) {
+                showExportActiveDialog(async function() {
+                    var data = await fetchExportData();
+                    if (data) doExportJson(data);
+                    else showToast('导出失败：无法获取数据', 'error');
+                });
+            } else {
+                var data = await fetchExportData();
+                if (data) doExportJson(data);
+                else showToast('导出失败：无法获取数据', 'error');
+            }
+        }
+
+        exportCsvBtn.addEventListener('click', handleExportCsv);
+        exportJsonBtn.addEventListener('click', handleExportJson);
+
         function handleMessage(msg) {
+            // US-034: Track event rate and apply degradation
+            DegradationManager.recordEvent(performance.now());
+
+            // US-034: Event merge for high event rate
+            var merged = DegradationManager.mergeOrEnqueue(msg, performance.now());
+            if (merged.length === 0) return; // merged, skip
+
+            // US-019: Buffer live events during replay
+            if (ReplayManager.isReplaying()) {
+                if (msg.type === 'agentUpdate' || msg.type === 'agentRemove' || msg.type === 'init') {
+                    ReplayManager.bufferLiveEvent(msg);
+                    return;
+                }
+                if (msg.type === 'permissionRequest') {
+                    ReplayManager.bufferLiveEvent(msg);
+                    ReplayManager.showLivePermissionAlert(msg);
+                    return;
+                }
+                // Other messages (toast, heartbeat, etc.) pass through normally
+            }
+
             if (msg.type === 'init') {
                 if (msg.layout) {
                     var layout = safeLayout(msg.layout);
@@ -1274,6 +2490,15 @@
                     resizeCanvas();
                 }
                 SpriteCache.init();
+                // US-034: Configure degradation thresholds from server config
+                if (msg.performanceConfig) {
+                    DegradationManager.configure(msg.performanceConfig);
+                }
+                // US-033: track server layout version
+                if (msg.layoutVersion !== undefined) {
+                    serverLayoutVersion = msg.layoutVersion;
+                }
+                layoutDirty = false;
 
                 // Process existing agents from init
                 if (msg.agents && msg.agents.length) {
@@ -1287,13 +2512,85 @@
                         ch.currentTool = agent.tool || null;
                         ch.lastMessage = agent.lastMessage || '';
                         if (agent.parentId) ch.parentId = agent.parentId;
+                        if (agent.isZombie) ch.isZombie = true;
                     }
                     updateAgentList(msg.agents);
+                } else {
+                    updateEmptyState();
                 }
             } else if (msg.type === 'agentUpdate') {
                 handleAgentUpdate(msg.agent);
             } else if (msg.type === 'agentRemove') {
                 handleAgentRemove(msg.agentId);
+            } else if (msg.type === 'agentZombie') {
+                // US-031: Mark agent character as zombie
+                var zCh = agentChars[msg.agentId];
+                if (zCh) {
+                    zCh.isZombie = true;
+                }
+                var zAgent = agentDataMap[msg.agentId];
+                if (zAgent) {
+                    zAgent.isZombie = true;
+                    updateAgentElement(zAgent);
+                }
+            } else if (msg.type === 'permissionRequest') {
+                PermissionBubbleManager.onPermissionRequest(msg);
+                // US-013: Notification for permission request
+                var permAgent = agentDataMap[msg.agentId];
+                var permName = permAgent ? (permAgent.name || msg.agentId) : msg.agentId;
+                var permTool = msg.toolName || '';
+                NotificationManager.addNotification('Agent ' + permName + ' 正在等待权限审批' + (permTool ? ' (' + permTool + ')' : ''));
+            } else if (msg.type === 'permissionResult') {
+                PermissionBubbleManager.onPermissionResult(msg);
+            } else if (msg.type === 'permissionExpired') {
+                PermissionBubbleManager.onPermissionExpired(msg);
+            } else if (msg.type === 'toast') {
+                showToast(msg.message || '', msg.toastType || 'info', 3000);
+            } else if (msg.type === 'layoutSaved') {
+                // US-033: update server layout version on save
+                if (msg.version !== undefined) serverLayoutVersion = msg.version;
+                layoutDirty = false;
+                showToast('布局已保存到服务器', 'info');
+            } else if (msg.type === 'layoutConflict') {
+                // US-033: layout conflict dialog
+                showLayoutConflictDialog(msg);
+            } else if (msg.type === 'dbWriteError') {
+                NotificationManager.addNotification('数据库写入错误: ' + (msg.message || '未知错误'), 'error');
+            } else if (msg.type === 'parserError') {
+                showToast(msg.message || '解析器已重启', 'warning', 3000);
+            } else if (msg.type === 'userJoin') {
+                // US-026: another user joined — onlineUsers message will update the count
+                // US-028: Update characters owned by this user with new palette
+                var joinNickname = msg.nickname || '';
+                var joinPalette = msg.paletteId;
+                if (joinNickname && joinPalette !== undefined) {
+                    for (var jAid in agentChars) {
+                        var jAgent = agentDataMap[jAid];
+                        if (jAgent && jAgent.owner === joinNickname) {
+                            agentChars[jAid].setPalette(joinPalette);
+                        }
+                    }
+                }
+            } else if (msg.type === 'userLeave') {
+                // US-026: a user left — onlineUsers message will update the count
+            } else if (msg.type === 'chatMessage') {
+                ChatManager.receiveMessage(msg.nickname, msg.text, msg.timestamp);
+            } else if (msg.type === 'onlineUsers') {
+                IdentityManager.updateOnlineUsers(msg.nicknames || [], msg.users || []);
+                // US-028: Update character palettes from online user info
+                if (msg.users) {
+                    for (var ui = 0; ui < msg.users.length; ui++) {
+                        var u = msg.users[ui];
+                        if (u.nickname && u.paletteId !== undefined) {
+                            for (var pAid in agentChars) {
+                                var pAgent = agentDataMap[pAid];
+                                if (pAgent && pAgent.owner === u.nickname) {
+                                    agentChars[pAid].setPalette(u.paletteId);
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -1303,10 +2600,20 @@
             var ch = getOrCreateCharacter(agent);
             ch.setAgentStatus(agent.status || 'spawning',
                 function() { return renderer.getObstacles(); }, grid.w, grid.h);
+            // US-028: Sync palette from server data
+            if (agent.paletteId !== undefined) {
+                ch.setPalette(agent.paletteId);
+            }
+            // US-031: Zombie visual (gray + semi-transparent)
+            if (agent.isZombie) {
+                ch.isZombie = true;
+            }
             // US-022/023: Sync bubble data and parent reference
             ch.currentTool = agent.tool || null;
             ch.lastMessage = agent.lastMessage || '';
             if (agent.parentId) ch.parentId = agent.parentId;
+            // US-013: Track agent idle status for notification
+            NotificationManager.trackAgentStatus(agent.id, agent.status || 'spawning');
             // US-025: Permission request sound
             if (agent.status === 'waiting_permission') {
                 SoundManager.playPermission();
@@ -1318,6 +2625,8 @@
 
         function handleAgentRemove(agentId) {
             if (despawningAgents[agentId]) return;
+            // US-013: Clean up idle tracking
+            NotificationManager.cleanupAgent(agentId);
             var ch = agentChars[agentId];
             if (ch) {
                 despawningAgents[agentId] = true;
@@ -1412,6 +2721,7 @@
                 agentDataMap[agents[i].id] = agents[i];
                 addAgentElement(agents[i]);
             }
+            updateEmptyState();
             if (selectedAgentId && agentDataMap[selectedAgentId]) {
                 selectAgent(selectedAgentId);
             }
@@ -1424,9 +2734,16 @@
             div.className = 'agent-item';
             div.id = 'agent-' + agent.id;
             div.innerHTML = buildAgentItemHTML(agent);
-            div.addEventListener('click', function() { selectAgent(agent.id); });
+            div.addEventListener('click', function(e) {
+                if (e.target.closest('.agent-op-btn') || e.target.closest('.command-send-btn') ||
+                    e.target.closest('.command-cancel-btn') || e.target.closest('.command-textarea')) {
+                    return;
+                }
+                selectAgent(agent.id);
+            });
             agentListEl.appendChild(div);
             autoScrollAgentList();
+            updateEmptyState();
         }
 
         function buildAgentItemHTML(agent) {
@@ -1434,12 +2751,31 @@
             var name = agent.name || 'Agent';
             var msg = agent.lastMessage || '';
             if (msg.length > 40) msg = msg.substring(0, 40) + '...';
+            var dis = status === 'despawning' ? ' disabled' : '';
+            var isZombie = agent.isZombie || false;
+            // US-031: zombie agents disable all buttons except terminate
+            var zombieDis = isZombie ? ' disabled' : '';
+            var aid = agent.id;
+            var ownerLabel = agent.owner ? ' <span class="agent-owner">[' + escapeHTML(agent.owner) + ']</span>' : '';
+            var zombieLabel = isZombie ? ' <span class="zombie-label">💀 无响应</span>' : '';
             return '<div class="agent-top-row">' +
                 '<span><span class="status-dot ' + status + '"></span>' +
-                '<span class="agent-name">' + escapeHTML(name) + '</span></span>' +
+                '<span class="agent-name">' + escapeHTML(name) + '</span>' + ownerLabel + zombieLabel + '</span>' +
                 '<span class="agent-status-text">' + (STATUS_LABELS[status] || status) + '</span>' +
                 '</div>' +
-                (msg ? '<div class="agent-msg-preview">' + escapeHTML(msg) + '</div>' : '');
+                (msg ? '<div class="agent-msg-preview">' + escapeHTML(msg) + '</div>' : '') +
+                '<div class="agent-ops-bar">' +
+                '<button class="agent-op-btn op-terminate"' + dis + ' data-agent-id="' + aid + '" data-action="terminate">终止</button>' +
+                '<button class="agent-op-btn op-restart"' + dis + zombieDis + ' data-agent-id="' + aid + '" data-action="restart">重启</button>' +
+                '<button class="agent-op-btn op-command"' + dis + zombieDis + ' data-agent-id="' + aid + '" data-action="command">发指令</button>' +
+                '<button class="agent-op-btn op-pin"' + dis + zombieDis + ' data-agent-id="' + aid + '" data-action="pin">置顶</button>' +
+                '</div>' +
+                '<div id="cmd-' + aid + '" class="command-input-wrap">' +
+                '<textarea id="cmd-text-' + aid + '" class="command-textarea" placeholder="输入要发送给 Agent 的指令..."></textarea>' +
+                '<div class="command-send-row">' +
+                '<button class="command-cancel-btn" data-agent-id="' + aid + '">取消</button>' +
+                '<button class="command-send-btn" data-agent-id="' + aid + '">发送</button>' +
+                '</div></div>';
         }
 
         function updateAgentElement(agent) {
@@ -1468,6 +2804,7 @@
                 selectedAgentId = null;
                 document.getElementById('session-log').style.display = 'none';
             }
+            updateEmptyState();
         }
 
         function selectAgent(agentId) {
@@ -1521,6 +2858,183 @@
             return d.innerHTML;
         }
 
+        // --- US-010: Agent control panel operations ---
+        var _confirmCallback = null;
+
+        function showConfirmDialog(text, actionLabel, actionClass, callback) {
+            document.getElementById('confirm-text').textContent = text;
+            var actionBtn = document.getElementById('confirm-action-btn');
+            actionBtn.textContent = actionLabel;
+            actionBtn.className = 'confirm-btn ' + actionClass;
+            _confirmCallback = callback;
+            document.getElementById('confirm-dialog').classList.add('show');
+        }
+
+        function closeConfirmDialog() {
+            document.getElementById('confirm-dialog').classList.remove('show');
+            _confirmCallback = null;
+        }
+
+        // --- US-033: Layout conflict dialog ---
+        var _conflictLayoutData = null;
+
+        function showLayoutConflictDialog(msg) {
+            var who = msg.modifiedBy || '其他人';
+            document.getElementById('conflict-text').textContent =
+                '布局已被 ' + who + ' 修改。';
+            _conflictLayoutData = msg;
+            document.getElementById('layout-conflict-dialog').style.display = 'flex';
+        }
+
+        function closeLayoutConflictDialog() {
+            document.getElementById('layout-conflict-dialog').style.display = 'none';
+            _conflictLayoutData = null;
+        }
+
+        document.getElementById('conflict-view-btn').addEventListener('click', function() {
+            // Reload latest layout from server
+            closeLayoutConflictDialog();
+            if (wsClient) wsClient.send({ type: 'sync' });
+            layoutDirty = false;
+        });
+        document.getElementById('conflict-override-btn').addEventListener('click', function() {
+            // Force save with current server version
+            closeLayoutConflictDialog();
+            if (wsClient && renderer.layout) {
+                wsClient.send({
+                    type: 'saveLayout',
+                    layout: {
+                        version: LAYOUT_VERSION,
+                        width: renderer.layout.width,
+                        height: renderer.layout.height,
+                        tiles: renderer.layout.tiles || [],
+                        furniture: renderer.layout.furniture || [],
+                        seats: renderer.layout.seats || []
+                    },
+                    version: serverLayoutVersion + 1  // force override
+                });
+            }
+        });
+        document.getElementById('conflict-abandon-btn').addEventListener('click', function() {
+            closeLayoutConflictDialog();
+            if (wsClient) wsClient.send({ type: 'sync' });
+            layoutDirty = false;
+        });
+
+        // --- US-033: Unsaved layout dialog on tab switch ---
+        function showUnsavedDialog(callback) {
+            document.getElementById('unsaved-dialog').style.display = 'flex';
+            window._unsavedCallback = callback;
+        }
+
+        function closeUnsavedDialog() {
+            document.getElementById('unsaved-dialog').style.display = 'none';
+            window._unsavedCallback = null;
+        }
+
+        document.getElementById('unsaved-save-btn').addEventListener('click', function() {
+            closeUnsavedDialog();
+            saveLayoutToServer();
+            if (window._unsavedCallback) window._unsavedCallback();
+        });
+        document.getElementById('unsaved-abandon-btn').addEventListener('click', function() {
+            closeUnsavedDialog();
+            layoutDirty = false;
+            if (window._unsavedCallback) window._unsavedCallback();
+        });
+        document.getElementById('unsaved-continue-btn').addEventListener('click', function() {
+            closeUnsavedDialog();
+            // Don't switch tabs
+        });
+
+        function handleAgentOp(agentId, action) {
+            var agent = agentDataMap[agentId];
+            if (!agent) return;
+            var name = agent.name || agentId;
+            if (action === 'terminate') {
+                showConfirmDialog(
+                    '确定终止 Agent ' + name + '？当前任务将中断。',
+                    '终止', 'danger',
+                    function() { wsClient.send({ type: 'controlAgent', agentId: agentId, action: 'kill' }); }
+                );
+            } else if (action === 'restart') {
+                showConfirmDialog(
+                    '确定重启 Agent ' + name + '？当前任务将中断。',
+                    '重启', 'primary',
+                    function() { wsClient.send({ type: 'controlAgent', agentId: agentId, action: 'restart' }); }
+                );
+            } else if (action === 'command') {
+                var wrap = document.getElementById('cmd-' + agentId);
+                if (wrap) wrap.classList.toggle('show');
+            } else if (action === 'pin') {
+                var el = document.getElementById('agent-' + agentId);
+                if (el && agentListEl.firstChild) {
+                    agentListEl.insertBefore(el, agentListEl.firstChild);
+                }
+            }
+        }
+
+        function sendCommand(agentId) {
+            var textarea = document.getElementById('cmd-text-' + agentId);
+            if (!textarea) return;
+            var text = textarea.value.trim();
+            if (!text) return;
+
+            // Check if agent is a sub-agent — redirect to parent
+            var agent = agentDataMap[agentId];
+            if (agent && agent.parentId) {
+                var parentAgent = agentDataMap[agent.parentId];
+                var parentName = parentAgent ? (parentAgent.name || agent.parentId) : agent.parentId;
+                showConfirmDialog(
+                    '子代理不接受直接指令。是否发送给父 Agent ' + parentName + '?',
+                    '发送', 'primary',
+                    function() {
+                        wsClient.send({ type: 'sendMessage', agentId: agent.parentId, text: text });
+                        textarea.value = '';
+                        var wrap = document.getElementById('cmd-' + agentId);
+                        if (wrap) wrap.classList.remove('show');
+                    }
+                );
+                return;
+            }
+
+            wsClient.send({ type: 'sendMessage', agentId: agentId, text: text });
+            textarea.value = '';
+            var wrap = document.getElementById('cmd-' + agentId);
+            if (wrap) wrap.classList.remove('show');
+        }
+
+        function cancelCommand(agentId) {
+            var wrap = document.getElementById('cmd-' + agentId);
+            if (wrap) wrap.classList.remove('show');
+        }
+
+        // Delegated click handler for agent operation buttons
+        agentListEl.addEventListener('click', function(e) {
+            var opBtn = e.target.closest('.agent-op-btn');
+            if (opBtn) {
+                handleAgentOp(opBtn.getAttribute('data-agent-id'), opBtn.getAttribute('data-action'));
+                return;
+            }
+            var sendBtn = e.target.closest('.command-send-btn');
+            if (sendBtn) {
+                sendCommand(sendBtn.getAttribute('data-agent-id'));
+                return;
+            }
+            var cancelBtn = e.target.closest('.command-cancel-btn');
+            if (cancelBtn) {
+                cancelCommand(cancelBtn.getAttribute('data-agent-id'));
+                return;
+            }
+        });
+
+        // Confirm dialog button handlers
+        document.getElementById('confirm-cancel-btn').addEventListener('click', closeConfirmDialog);
+        document.getElementById('confirm-action-btn').addEventListener('click', function() {
+            if (_confirmCallback) _confirmCallback();
+            closeConfirmDialog();
+        });
+
         // --- Panel collapse ---
         collapseBtn.addEventListener('click', function() {
             agentPanel.classList.toggle('collapsed');
@@ -1528,18 +3042,217 @@
             resizeCanvas();
         });
 
+        var reconnectBanner = document.getElementById('reconnect-banner');
+        var reconnectBannerTimer = null;
+
+        function setOperationButtonsDisabled(disabled) {
+            var btns = document.querySelectorAll('.agent-op-btn, .perm-approve-btn, .perm-reject-btn');
+            for (var i = 0; i < btns.length; i++) {
+                btns[i].disabled = disabled;
+            }
+        }
+
         const wsClient = new PixelOfficeWS(wsUrl, {
             onOpen: function() {
                 statusEl.textContent = '已连接';
                 statusEl.className = 'connected';
+                // Show reconnected banner if this was a reconnect
+                if (reconnectBanner.classList.contains('reconnecting')) {
+                    reconnectBanner.textContent = '✓ 已重新连接';
+                    reconnectBanner.className = 'reconnected';
+                    if (reconnectBannerTimer) clearTimeout(reconnectBannerTimer);
+                    reconnectBannerTimer = setTimeout(function() {
+                        reconnectBanner.className = '';
+                        reconnectBanner.style.display = 'none';
+                        reconnectBannerTimer = null;
+                    }, 2000);
+                }
+                setOperationButtonsDisabled(false);
                 wsClient.requestSync();
             },
             onClose: function() {
                 statusEl.textContent = '已断开';
                 statusEl.className = 'disconnected';
+                reconnectBanner.textContent = '⚠ 连接断开，正在重连...';
+                reconnectBanner.className = 'reconnecting';
+                setOperationButtonsDisabled(true);
             },
             onMessage: handleMessage,
         });
+
+        // US-025: Initialize identity manager (nickname)
+        // US-028: Pass onPaletteChange callback
+        IdentityManager.init({
+            sendWs: function(data) { wsClient.send(data); },
+            onPaletteChange: function(paletteId, nickname) {
+                // Update own characters with new palette
+                for (var aid in agentChars) {
+                    var agent = agentDataMap[aid];
+                    if (agent && agent.owner === nickname) {
+                        agentChars[aid].setPalette(paletteId);
+                    }
+                }
+                // Update default dot indicator
+                var dot = document.getElementById('palette-default-dot');
+                if (dot) dot.style.display = paletteId === 0 ? 'inline-block' : 'none';
+            }
+        });
+
+        // US-029: Initialize chat manager
+        ChatManager.init({
+            sendWs: function(data) { wsClient.send(data); },
+            getNickname: function() { return IdentityManager.getNickname(); }
+        });
+
+        // US-009: Initialize permission bubble manager
+        PermissionBubbleManager.init({
+            canvasWrapId: 'canvas-wrap',
+            getAgentChars: function() { return agentChars; },
+            getCamera: function() { return camera; },
+            sendWs: function(data) { wsClient.send(data); }
+        });
+
+        // US-013: Initialize notification manager
+        NotificationManager.init({
+            getAgentData: function() { return agentDataMap; }
+        });
+
+        TimelineManager.init(document.getElementById('timeline-container'));
+        PerfPanelManager.init(document.getElementById('perf-container'));
+
+        // US-019: Live character save/restore for replay mode
+        var liveCharsBackup = null;
+        var liveSeatsBackup = null;
+        function saveLiveChars() {
+            liveCharsBackup = renderer.characters.splice(0);
+            liveSeatsBackup = Object.assign({}, seatOccupancy);
+            seatOccupancy = {};
+            renderer.updateOccupiedSeats(seatOccupancy, layoutSeats);
+        }
+        function restoreLiveChars() {
+            renderer.characters = liveCharsBackup || [];
+            seatOccupancy = liveSeatsBackup || {};
+            renderer.updateOccupiedSeats(seatOccupancy, layoutSeats);
+            liveCharsBackup = null;
+            liveSeatsBackup = null;
+        }
+        function processBufferedEvents() {
+            var buffered = ReplayManager.flushLiveEvents();
+            for (var i = 0; i < buffered.length; i++) {
+                handleMessage(buffered[i]);
+            }
+        }
+
+        // US-018: Replay button and manager
+        var replayStartBtn = document.getElementById('replay-start-btn');
+        ReplayManager.init({
+            canvasWrap: canvasWrap,
+            onExit: function() {
+                restoreLiveChars();
+                processBufferedEvents();
+                // Stay on history tab, restore picker UI
+                restoreHistoryLayout();
+                tabHistoryBtn.classList.add('active');
+                tabLiveBtn.classList.remove('active');
+                // Hide canvas, keep history panel
+                canvasWrap.style.display = 'none';
+                historyPanel.classList.add('show');
+                // US-027: Notify server this user exited replay
+                wsClient.send({ type: 'replayStatus', isReplaying: false });
+            },
+            createChar: function(agentId) {
+                var seat = assignSeat(agentId);
+                var x, y;
+                if (seat) {
+                    x = seat.x;
+                    y = seat.y;
+                } else {
+                    var grid = getGridSize();
+                    var obstacles = renderer.getObstacles();
+                    x = 1; y = 1;
+                    for (var attempts = 0; attempts < 50; attempts++) {
+                        var rx = Math.floor(Math.random() * grid.w);
+                        var ry = Math.floor(Math.random() * grid.h);
+                        if (!obstacles.has(rx + ',' + ry)) { x = rx; y = ry; break; }
+                    }
+                }
+                var ch = new Character(agentId, agentId, x, y);
+                ch.seatX = x;
+                ch.seatY = y;
+                renderer.characters.push(ch);
+                return ch;
+            },
+            removeChar: function(agentId, ch) {
+                var idx = renderer.characters.indexOf(ch);
+                if (idx >= 0) renderer.characters.splice(idx, 1);
+                freeSeat(agentId);
+            },
+            updateCharStatus: function(ch, status) {
+                ch.agentStatus = status;
+                ch._applyStatusAnimation();
+            },
+            getCamera: function() { return camera; },
+            getAgentName: function(agentId) {
+                var agent = agentDataMap[agentId];
+                return agent ? (agent.name || agentId) : agentId;
+            },
+            // US-021: Show/hide event detail panel in right panel
+            showDetail: function() {
+                document.getElementById('empty-state-overlay').classList.add('hidden');
+            },
+            hideDetail: function() {
+                // Restore history panel picker elements
+                document.querySelector('.history-date-picker').style.display = '';
+                document.getElementById('session-list').style.display = '';
+                replayStartBtn.style.display = '';
+                document.getElementById('export-bar').style.display = '';
+            },
+            detailContainer: document.getElementById('history-panel')
+        });
+        replayStartBtn.addEventListener('click', async function() {
+            if (!selectedSessionId) return;
+            var sDate = historyDateInput.value || '';
+            replayStartBtn.disabled = true;
+            try {
+                // Show canvas for replay rendering, keep history panel visible
+                canvasWrap.style.display = '';
+                editToolbar.style.display = 'none';
+                // Hide session picker, show replay area
+                document.querySelector('.history-date-picker').style.display = 'none';
+                document.getElementById('session-list').style.display = 'none';
+                replayStartBtn.style.display = 'none';
+                document.getElementById('export-bar').style.display = 'none';
+                // Keep history panel open, let replay.js put detail panel inside it
+                tabHistoryBtn.classList.add('active');
+                tabLiveBtn.classList.remove('active');
+                resizeCanvas();
+                saveLiveChars();
+                var ok = await ReplayManager.enterReplay(selectedSessionId, sDate);
+                if (ok === false) {
+                    showToast('回放初始化失败', 'error');
+                    ReplayManager.exitReplay();
+                    return;
+                }
+                ReplayManager.togglePlay();
+                // US-027: Notify server this user entered replay
+                wsClient.send({ type: 'replayStatus', isReplaying: true });
+            } catch (e) {
+                console.error('[Replay] enterReplay error:', e);
+                showToast('回放加载失败: ' + (e.message || e), 'error');
+                ReplayManager.exitReplay();
+            }
+        });
+
+        // US-017: Initialize chart panel manager
+        ChartPanelManager.init(document.getElementById('chart-container'));
+        _chartGetAgents = function() {
+            // Return list of unique agent IDs from current session events
+            var agents = [];
+            for (var id in agentDataMap) {
+                agents.push(id);
+            }
+            return agents;
+        };
 
         // --- Start ---
         wsClient.connect();

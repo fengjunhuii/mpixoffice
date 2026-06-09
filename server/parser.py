@@ -18,6 +18,9 @@ EVENT_SUBAGENT_END = "agentSubagentEnd"
 MAX_TOOL_INPUT_LEN = 200
 MAX_TEXT_LEN = 100
 
+# Module-level dict tracking file path → byte offset of last successful parse
+last_parsed_position: dict[str, int] = {}
+
 PERMISSION_KEYWORDS = (
     "requested permission",
     "haven't granted it yet",

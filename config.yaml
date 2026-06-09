@@ -1,11 +1,48 @@
-# Pixel Office Python Standalone Configuration
+# PixOffice 2.0 Configuration
+
 server:
   host: "localhost"
   port: 8765
+
+websocket:
+  heartbeat_interval: 15    # seconds between heartbeat broadcasts
+  heartbeat_timeout: 45     # seconds before stale connection is removed
+
+database:
+  path: "data/pixoffice.db"
+  wal_mode: true
+  max_size_mb: 500
+  retention_days: 30
+  cleanup_interval_hours: 24
+
+parser:
+  batch_size: 100           # lines to parse per batch
+  crash_detection_seconds: 10  # seconds without heartbeat before parser considered crashed
+
+agents:
+  zombie_timeout_minutes: 10
+  idle_timeout_minutes: 5
+  session_idle_close_minutes: 30
+
+performance:
+  max_agents_before_degraded: 20
+  max_agents_before_icon_mode: 50
+  max_event_rate_per_sec: 20
+  websocket_max_backlog: 100
+
+logging:
+  level: "INFO"
+  dir: "logs"
+  max_file_mb: 10
+  backup_count: 5
+
+security:
+  allowed_origins: []       # empty = allow all origins
+  max_message_size_kb: 64
 
 watch:
   path: "~/.claude/projects"
 
 timeouts:
-  idle_timeout: 30       # seconds before agent goes idle
-  session_timeout: 600   # seconds before agent despawns
+  idle_timeout: 30          # seconds before agent goes idle
+  session_timeout: 600      # seconds before agent despawns
