@@ -1,4 +1,4 @@
-# Contributing to Pixel Office
+# Contributing to PixOffice 2.0
 
 Thank you for your interest in contributing! This guide will help you get started.
 
@@ -65,25 +65,66 @@ All tests should pass before submitting a PR.
 
 ### Code Style
 
-- **Python**: Follow PEP 8
-- **JavaScript**: 2-space indentation, semicolons
+- **Python**: Follow PEP 8; use `ruff check .` for linting
+- **JavaScript**: 2-space indentation, semicolons; validate with `node -c <file>`
 - Keep the zero-dependency philosophy — no Node.js, no npm, no build steps
+- Chart.js is loaded via CDN, not bundled
 
 ## Architecture
 
 ```
-server/        → Python backend (aiohttp + watchdog)
+server/        → Python backend (aiohttp + aiosqlite + watchdog)
+  app.py       → Application factory, middleware, on_startup hooks
+  routes.py    → HTTP/WebSocket routes + REST API endpoints
+  ws_hub.py    → WebSocket hub (broadcast, heartbeat, nicknames, layout versioning)
+  state.py     → Agent state management (lifecycle, idle/zombie detection)
+  db.py        → SQLite persistence layer with migration framework
+  parser.py    → JSONL event parser
+  watcher.py   → File system watcher (watchdog)
+  types.py     → Data type definitions
+  permission.py → Permission approval/rejection
+  agent_control.py → Agent kill/restart operations
+  logger.py    → Structured logging with file rotation
 web/           → Frontend (vanilla HTML + Canvas 2D + JS)
+  index.html   → Single-page application
+  js/          → IIFE modules, zero build step
 layouts/       → Office layout JSON files
+migrations/    → SQL migration scripts
 docs/          → Documentation and screenshots
 tests/         → pytest unit tests
+data/          → Runtime SQLite database (gitignored)
+logs/          → Server logs (gitignored)
 ```
+
+### Data Flow
+
+```
+Claude Code → .jsonl → watcher → parser → state manager → WebSocket hub → browser
+                                                         ↕
+                                                   SQLite (db.py)
+                                                         ↕
+                                                   REST API (routes.py)
+```
+
+### Component Initialization Order
+
+`app.py` `on_startup` hook initializes in order:
+1. `DatabaseManager` — SQLite connection + migrations
+2. `setup_logging()` — Structured log handlers
+3. `JSONLWatcher` — File system monitoring
+4. `AgentStateManager` — Agent lifecycle management
+5. `WebSocketHub` — Starts heartbeat + cleanup tasks
+6. Watcher consumer background task
+
+Components share state through the `app` dict: `app['db_mgr']`, `app['ws_hub']`, `app['state_mgr']`, `app['config']`.
 
 ### Key Principles
 
 - **No Node.js** — Backend is pure Python, frontend is vanilla HTML/CSS/JS
 - **No build step** — Everything runs directly in the browser
-- **Minimal dependencies** — Only aiohttp, watchdog, and PyYAML
+- **Minimal dependencies** — Only aiohttp, aiosqlite, watchdog, and PyYAML
+- **Structured logging** — Use `logging.getLogger(__name__)` and the project log format
+- **Async-first** — All I/O operations use `async/await` with aiohttp and aiosqlite
 
 ## Questions?
 
