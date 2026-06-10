@@ -119,11 +119,8 @@ def main():
         print(f"  Change the port in config.yaml or stop the other process.")
         sys.exit(1)
 
-    logging.basicConfig(
-        level=logging.INFO,
-        format="[%(asctime)s] %(levelname)s %(name)s: %(message)s",
-        datefmt="%H:%M:%S",
-    )
+    # Logging is configured in server.logger.setup_logging() after create_app().
+    # Do NOT call logging.basicConfig() here — it would add a duplicate console handler.
 
     app = create_app(config)
     url = f"http://{host}:{port}"

@@ -7,6 +7,10 @@ from logging.handlers import RotatingFileHandler
 LOG_FORMAT = "[{asctime}] [{levelname}] [{name}] {message}"
 LOG_DATE_FORMAT = "%Y-%m-%dT%H:%M:%S"
 
+# Third-party loggers that are too noisy at DEBUG level.
+# Set to WARNING so their internal chatter doesn't flood the console or files.
+_SUPPRESSED_LOGGERS = ("aiosqlite", "asyncio", "watchdog", "aiokafka")
+
 
 def setup_logging(config: dict) -> None:
     """Configure structured logging with file rotation.
@@ -31,8 +35,13 @@ def setup_logging(config: dict) -> None:
     os.makedirs(log_dir, exist_ok=True)
 
     formatter = logging.Formatter(LOG_FORMAT, datefmt=LOG_DATE_FORMAT, style="{")
+    effective_level = getattr(logging, level_name, logging.INFO)
 
-    # server.log — all server.* loggers at configured level
+    # --- Suppress noisy third-party loggers ---
+    for name in _SUPPRESSED_LOGGERS:
+        logging.getLogger(name).setLevel(logging.WARNING)
+
+    # --- server.log — all server.* loggers at configured level ---
     server_handler = RotatingFileHandler(
         os.path.join(log_dir, "server.log"),
         maxBytes=max_bytes,
@@ -40,13 +49,21 @@ def setup_logging(config: dict) -> None:
         encoding="utf-8",
     )
     server_handler.setFormatter(formatter)
-    server_handler.setLevel(getattr(logging, level_name, logging.INFO))
+    server_handler.setLevel(effective_level)
 
     server_logger = logging.getLogger("server")
-    server_logger.setLevel(getattr(logging, level_name, logging.INFO))
+    server_logger.setLevel(effective_level)
     server_logger.addHandler(server_handler)
+    # Prevent propagation to root logger to avoid duplicate console output
+    server_logger.propagate = False
 
-    # parser.log — server.parser at DEBUG
+    # --- Console handler attached to server logger, not root ---
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(formatter)
+    console_handler.setLevel(effective_level)
+    server_logger.addHandler(console_handler)
+
+    # --- parser.log — server.parser at DEBUG ---
     parser_handler = RotatingFileHandler(
         os.path.join(log_dir, "parser.log"),
         maxBytes=max_bytes,
@@ -60,7 +77,7 @@ def setup_logging(config: dict) -> None:
     parser_logger.setLevel(logging.DEBUG)
     parser_logger.addHandler(parser_handler)
 
-    # db.log — server.db at DEBUG
+    # --- db.log — server.db at DEBUG ---
     db_handler = RotatingFileHandler(
         os.path.join(log_dir, "db.log"),
         maxBytes=max_bytes,
@@ -74,7 +91,7 @@ def setup_logging(config: dict) -> None:
     db_logger.setLevel(logging.DEBUG)
     db_logger.addHandler(db_handler)
 
-    # error.log — ERROR and CRITICAL from any logger
+    # --- error.log — ERROR and CRITICAL from any logger ---
     error_handler = RotatingFileHandler(
         os.path.join(log_dir, "error.log"),
         maxBytes=max_bytes,
@@ -86,10 +103,6 @@ def setup_logging(config: dict) -> None:
 
     root_logger = logging.getLogger()
     root_logger.addHandler(error_handler)
-
-    # Also add a console handler for convenience during development
-    console_handler = logging.StreamHandler()
-    console_handler.setFormatter(formatter)
-    console_handler.setLevel(getattr(logging, level_name, logging.INFO))
-    root_logger.addHandler(console_handler)
-    root_logger.setLevel(logging.DEBUG)
+    # Keep root at WARNING so third-party libs don't spam the console.
+    # Only server.* loggers (which have their own handlers) output at INFO/DEBUG.
+    root_logger.setLevel(logging.WARNING)
